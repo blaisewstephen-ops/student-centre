@@ -5,6 +5,7 @@ export interface IUser extends Document {
   username: string;
   email: string;
   passwordHash: string;
+  firebaseUid?: string;
   displayName: string;
   avatarUrl?: string;
   bio?: string;
@@ -41,6 +42,13 @@ const userSchema = new Schema<IUser>(
       type: String,
       required: true,
       select: false, // never returned by default queries
+    },
+    firebaseUid: {
+      type: String,
+      unique: true,
+      sparse: true,
+      index: true,
+      select: false, // internal identity mapping; never return by default
     },
     displayName: {
       type: String,
