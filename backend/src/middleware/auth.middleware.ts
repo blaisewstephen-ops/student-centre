@@ -1,29 +1,14 @@
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
-import type { DecodedIdToken } from 'firebase-admin/auth';
 
-import type { AuthMode } from '../config/env';
 import { FirebaseAuthError } from '../services/firebase-auth.errors';
-import type { JwtPayload as LegacyTokenPayload } from '../utils/jwt';
+import {
+  createDefaultAuthDependencies,
+  type AuthDependencies,
+  type AuthUser,
+} from '../services/auth-dependencies';
+import { detectTokenKind, isLegacyTokenError } from '../utils/auth-token';
 
-export interface AuthUser {
-  _id: { toString(): string };
-  isVerified: boolean;
-  authVersion?: number;
-}
-
-export interface AuthDependencies {
-  authMode: AuthMode;
-  verifyLegacyToken: (token: string) => LegacyTokenPayload;
-  verifyFirebaseToken: (
-    token: string,
-    checkRevoked?: boolean
-  ) => Promise<DecodedIdToken>;
-  findUserById: (id: string) => Promise<AuthUser | null>;
-  findUserByFirebaseUid: (uid: string) => Promise<AuthUser | null>;
-}
-
-type TokenKind = 'legacy' | 'firebase';
+export type { AuthDependencies, AuthUser } from '../services/auth-dependencies';
 
 function getBearerToken(req: Request): string | null {
   const authHeader = req.headers.authorization;
@@ -34,45 +19,6 @@ function getBearerToken(req: Request): string | null {
 
   const token = authHeader.slice(7).trim();
   return token || null;
-}
-
-function detectTokenKind(token: string): TokenKind | null {
-  let payload: string | jwt.JwtPayload | null;
-
-  try {
-    payload = jwt.decode(token);
-  } catch {
-    return null;
-  }
-
-  if (typeof payload !== 'object' || payload === null) {
-    return null;
-  }
-
-  // Check the Firebase issuer first: a custom Firebase claim named
-  // `userId` must not make the token look like a legacy session.
-  if (
-    typeof payload.sub === 'string' &&
-    typeof payload.iss === 'string' &&
-    payload.iss.startsWith('https://securetoken.google.com/')
-  ) {
-    return 'firebase';
-  }
-
-  if (typeof payload.userId === 'string') {
-    return 'legacy';
-  }
-
-  return null;
-}
-
-function isLegacyTokenError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    (error.name === 'JsonWebTokenError' ||
-      error.name === 'TokenExpiredError' ||
-      error.name === 'NotBeforeError')
-  );
 }
 
 function respond(
@@ -200,36 +146,8 @@ async function authenticateFirebase(
   }
 }
 
-function createDefaultDependencies(): AuthDependencies {
-  // Lazy requires keep this module importable in unit tests without loading
-  // production environment validation or the Admin SDK.
-  const { env } = require('../config/env') as typeof import('../config/env');
-  const { User } = require('../models/User') as typeof import('../models/User');
-  const { verifyToken } =
-    require('../utils/jwt') as typeof import('../utils/jwt');
-  const { getFirebaseAuthService } =
-    require('../services/firebase-auth.service') as typeof import('../services/firebase-auth.service');
-
-  return {
-    authMode: env.AUTH_MODE,
-    verifyLegacyToken: verifyToken,
-    verifyFirebaseToken: (token, checkRevoked = true) =>
-      getFirebaseAuthService().verifyIdToken(token, checkRevoked),
-    findUserById: (id) =>
-      User.findById(id)
-        .select('isVerified +authVersion')
-        .lean()
-        .exec() as unknown as Promise<AuthUser | null>,
-    findUserByFirebaseUid: (uid) =>
-      User.findOne({ firebaseUid: uid })
-        .select('isVerified')
-        .lean()
-        .exec() as unknown as Promise<AuthUser | null>,
-  };
-}
-
 export function createRequireAuth(
-  deps: AuthDependencies = createDefaultDependencies()
+  deps: AuthDependencies = createDefaultAuthDependencies()
 ) {
   return async function requireAuth(
     req: Request,
@@ -243,7 +161,7 @@ export function createRequireAuth(
       return;
     }
 
-    const tokenKind: TokenKind | null =
+    const tokenKind: 'legacy' | 'firebase' | null =
       deps.authMode === 'legacy'
         ? 'legacy'
         : deps.authMode === 'firebase'
