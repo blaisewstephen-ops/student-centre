@@ -10,6 +10,19 @@ import { detectTokenKind, isLegacyTokenError } from '../utils/auth-token';
 
 export type { AuthDependencies, AuthUser } from '../services/auth-dependencies';
 
+type TokenKind = 'legacy' | 'firebase';
+
+interface FirebaseAuthOptions {
+  /** Load the Mongo user mapped to the Firebase UID. */
+  loadAccount: boolean;
+  /** Reject tokens whose email is unverified or whose Mongo profile is unverified. */
+  requireVerified: boolean;
+}
+
+interface RequestHandler {
+  (req: Request, res: Response, next: NextFunction): Promise<void>;
+}
+
 function getBearerToken(req: Request): string | null {
   const authHeader = req.headers.authorization;
 
@@ -35,6 +48,21 @@ function respond(
 
   res.status(status);
   res.json(payload);
+}
+
+function resolveTokenKind(
+  authMode: AuthDependencies['authMode'],
+  token: string
+): TokenKind | null {
+  if (authMode === 'legacy') {
+    return 'legacy';
+  }
+
+  if (authMode === 'firebase') {
+    return 'firebase';
+  }
+
+  return detectTokenKind(token);
 }
 
 async function authenticateLegacy(
@@ -92,18 +120,31 @@ async function authenticateFirebase(
   token: string,
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
+  options: FirebaseAuthOptions
 ): Promise<void> {
   try {
     const decoded = await deps.verifyFirebaseToken(token, true);
+    const emailVerified = decoded.email_verified === true;
 
-    if (decoded.email_verified !== true) {
+    req.firebase = {
+      uid: decoded.uid,
+      email: decoded.email,
+      emailVerified,
+    };
+
+    if (options.requireVerified && !emailVerified) {
       respond(
         res,
         403,
         'Please verify your email before accessing this resource.',
         'EMAIL_NOT_VERIFIED'
       );
+      return;
+    }
+
+    if (!options.loadAccount) {
+      next();
       return;
     }
 
@@ -114,7 +155,7 @@ async function authenticateFirebase(
       return;
     }
 
-    if (!user.isVerified) {
+    if (options.requireVerified && !user.isVerified) {
       respond(
         res,
         403,
@@ -127,11 +168,6 @@ async function authenticateFirebase(
     req.user = {
       userId: user._id.toString(),
       firebaseUid: decoded.uid,
-    };
-    req.firebase = {
-      uid: decoded.uid,
-      email: decoded.email,
-      emailVerified: true,
     };
 
     next();
@@ -146,14 +182,15 @@ async function authenticateFirebase(
   }
 }
 
-export function createRequireAuth(
+/**
+ * Verifies a Firebase ID token and exposes `req.firebase` without requiring a
+ * Mongo profile. Used for registration and profile completion, where a
+ * Firebase account legitimately exists before the Mongo user does.
+ */
+export function createRequireFirebaseToken(
   deps: AuthDependencies = createDefaultAuthDependencies()
-) {
-  return async function requireAuth(
-    req: Request,
-    res: Response,
-    next: NextFunction
-  ): Promise<void> {
+): RequestHandler {
+  return async function requireFirebaseToken(req, res, next) {
     const token = getBearerToken(req);
 
     if (!token) {
@@ -161,12 +198,52 @@ export function createRequireAuth(
       return;
     }
 
-    const tokenKind: 'legacy' | 'firebase' | null =
-      deps.authMode === 'legacy'
-        ? 'legacy'
-        : deps.authMode === 'firebase'
-          ? 'firebase'
-          : detectTokenKind(token);
+    await authenticateFirebase(deps, token, req, res, next, {
+      loadAccount: false,
+      requireVerified: false,
+    });
+  };
+}
+
+/**
+ * Verifies a Firebase ID token and loads the mapped Mongo user without
+ * requiring verification. Used by `/auth/me` and email-verification sync so
+ * the app can render its verification gate.
+ */
+export function createRequireFirebaseAccount(
+  deps: AuthDependencies = createDefaultAuthDependencies()
+): RequestHandler {
+  return async function requireFirebaseAccount(req, res, next) {
+    const token = getBearerToken(req);
+
+    if (!token) {
+      respond(res, 401, 'Authentication required');
+      return;
+    }
+
+    await authenticateFirebase(deps, token, req, res, next, {
+      loadAccount: true,
+      requireVerified: false,
+    });
+  };
+}
+
+/**
+ * Strict authentication: legacy JWTs must be verified accounts; Firebase
+ * tokens must have a verified email and a verified Mongo profile.
+ */
+export function createRequireAuth(
+  deps: AuthDependencies = createDefaultAuthDependencies()
+): RequestHandler {
+  return async function requireAuth(req, res, next) {
+    const token = getBearerToken(req);
+
+    if (!token) {
+      respond(res, 401, 'Authentication required');
+      return;
+    }
+
+    const tokenKind = resolveTokenKind(deps.authMode, token);
 
     if (!tokenKind) {
       respond(res, 401, 'Invalid or expired token');
@@ -178,20 +255,95 @@ export function createRequireAuth(
       return;
     }
 
-    await authenticateFirebase(deps, token, req, res, next);
+    await authenticateFirebase(deps, token, req, res, next, {
+      loadAccount: true,
+      requireVerified: true,
+    });
   };
 }
 
-let defaultRequireAuth: ReturnType<typeof createRequireAuth> | null = null;
+/**
+ * Drops the Firebase verification gate but keeps legacy sessions strict.
+ * `/auth/me` uses this so unverified Firebase users can be routed to the
+ * verification screen without weakening legacy access.
+ */
+export function createRequireAuthOrFirebaseAccount(
+  deps: AuthDependencies = createDefaultAuthDependencies()
+): RequestHandler {
+  return async function requireAuthOrFirebaseAccount(req, res, next) {
+    const token = getBearerToken(req);
+
+    if (!token) {
+      respond(res, 401, 'Authentication required');
+      return;
+    }
+
+    const tokenKind = resolveTokenKind(deps.authMode, token);
+
+    if (!tokenKind) {
+      respond(res, 401, 'Invalid or expired token');
+      return;
+    }
+
+    if (tokenKind === 'legacy') {
+      await authenticateLegacy(deps, token, req, res, next);
+      return;
+    }
+
+    await authenticateFirebase(deps, token, req, res, next, {
+      loadAccount: true,
+      requireVerified: false,
+    });
+  };
+}
+
+function lazily<T>(factory: () => T): () => T {
+  let instance: T | null = null;
+
+  return () => {
+    if (!instance) {
+      instance = factory();
+    }
+
+    return instance;
+  };
+}
+
+const getDefaultRequireAuth = lazily(() => createRequireAuth());
+const getDefaultRequireFirebaseToken = lazily(() => createRequireFirebaseToken());
+const getDefaultRequireFirebaseAccount = lazily(() => createRequireFirebaseAccount());
+const getDefaultRequireAuthOrFirebaseAccount = lazily(() =>
+  createRequireAuthOrFirebaseAccount()
+);
 
 export async function requireAuth(
   req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> {
-  if (!defaultRequireAuth) {
-    defaultRequireAuth = createRequireAuth();
-  }
+  await getDefaultRequireAuth()(req, res, next);
+}
 
-  await defaultRequireAuth(req, res, next);
+export async function requireFirebaseToken(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  await getDefaultRequireFirebaseToken()(req, res, next);
+}
+
+export async function requireFirebaseAccount(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  await getDefaultRequireFirebaseAccount()(req, res, next);
+}
+
+export async function requireAuthOrFirebaseAccount(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  await getDefaultRequireAuthOrFirebaseAccount()(req, res, next);
 }

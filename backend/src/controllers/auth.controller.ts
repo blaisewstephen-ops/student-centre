@@ -1,8 +1,9 @@
 
 import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
-import { IUser, User } from '../models/User';
+import { User } from '../models/User';
 import { signToken } from '../utils/jwt';
+import { toSafeUser } from '../utils/safe-user';
 import {
   isValidEmail,
   isValidUsername,
@@ -15,21 +16,6 @@ import {
 import { createAndSendPasswordResetLink, consumePasswordReset } from '../services/password-reset.service';
 
 const SALT_ROUNDS = 12;
-
-function toSafeUser(user: IUser) {
-  return {
-    id: user._id.toString(),
-    username: user.username,
-    email: user.email,
-    displayName: user.displayName,
-    avatarUrl: user.avatarUrl,
-    bio: user.bio,
-    status: user.status,
-    lastSeen: user.lastSeen,
-    isVerified: user.isVerified,
-    onboardingComplete: Boolean(user.onboardingComplete),
-  };
-}
 
 export async function register(req: Request, res: Response) {
   try {
@@ -264,7 +250,7 @@ export async function login(req: Request, res: Response) {
       $or: [{ email: identifier }, { username: identifier }],
     }).select('+passwordHash +authVersion');
 
-    if (!user) {
+    if (!user || !user.passwordHash) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
 

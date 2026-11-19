@@ -6,6 +6,9 @@ import type { DecodedIdToken } from 'firebase-admin/auth';
 
 import {
   createRequireAuth,
+  createRequireAuthOrFirebaseAccount,
+  createRequireFirebaseAccount,
+  createRequireFirebaseToken,
   type AuthDependencies,
   type AuthUser,
 } from '../../src/middleware/auth.middleware';
@@ -357,4 +360,116 @@ test('dual mode rejects tokens that are neither legacy nor Firebase', async () =
   assert.deepEqual(harness.body, {
     message: 'Invalid or expired token',
   });
+});
+
+test('Firebase token auth allows unverified tokens and skips the Mongo lookup', async () => {
+  const harness = createHarness();
+  const req = createRequest('firebase-token');
+  let accountLookups = 0;
+
+  await createRequireFirebaseToken(
+    createDependencies({
+      verifyFirebaseToken: async () =>
+        ({
+          uid: FIREBASE_UID,
+          email: 'user@example.com',
+          email_verified: false,
+        }) as unknown as DecodedIdToken,
+      findUserByFirebaseUid: async () => {
+        accountLookups += 1;
+        return verifiedUser;
+      },
+    })
+  )(req, harness.res, harness.next);
+
+  assert.equal(harness.nextCalled, true);
+  assert.equal(accountLookups, 0);
+  assert.deepEqual(req.firebase, {
+    uid: FIREBASE_UID,
+    email: 'user@example.com',
+    emailVerified: false,
+  });
+  assert.equal(req.user, undefined);
+});
+
+test('Firebase token auth still requires a bearer token', async () => {
+  const harness = createHarness();
+
+  await createRequireFirebaseToken(createDependencies())(
+    createRequest(),
+    harness.res,
+    harness.next
+  );
+
+  assert.equal(harness.statusCode, 401);
+  assert.equal(harness.nextCalled, false);
+});
+
+test('Firebase account auth admits unverified profiles', async () => {
+  const harness = createHarness();
+  const req = createRequest('firebase-token');
+
+  await createRequireFirebaseAccount(
+    createDependencies({
+      findUserByFirebaseUid: async () => ({
+        ...verifiedUser,
+        isVerified: false,
+      }),
+    })
+  )(req, harness.res, harness.next);
+
+  assert.equal(harness.nextCalled, true);
+  assert.deepEqual(req.user, {
+    userId: MONGO_ID,
+    firebaseUid: FIREBASE_UID,
+  });
+  assert.equal(req.firebase?.emailVerified, true);
+});
+
+test('Firebase account auth returns 404 without a Mongo profile', async () => {
+  const harness = createHarness();
+
+  await createRequireFirebaseAccount(
+    createDependencies({ findUserByFirebaseUid: async () => null })
+  )(createRequest('firebase-token'), harness.res, harness.next);
+
+  assert.equal(harness.statusCode, 404);
+  assert.deepEqual(harness.body, {
+    message: 'Profile not found',
+    code: 'PROFILE_NOT_FOUND',
+  });
+});
+
+test('me-style auth keeps legacy sessions strict but relaxes Firebase verification', async () => {
+  const legacyHarness = createHarness();
+
+  await createRequireAuthOrFirebaseAccount(
+    createDependencies({
+      authMode: 'dual',
+      findUserById: async () => ({ ...verifiedUser, isVerified: false }),
+    })
+  )(createRequest(createLegacyToken()), legacyHarness.res, legacyHarness.next);
+
+  assert.equal(legacyHarness.statusCode, 403);
+  assert.equal(legacyHarness.nextCalled, false);
+
+  const firebaseHarness = createHarness();
+
+  await createRequireAuthOrFirebaseAccount(
+    createDependencies({
+      authMode: 'dual',
+      verifyFirebaseToken: async () =>
+        ({
+          uid: FIREBASE_UID,
+          email: 'user@example.com',
+          email_verified: false,
+        }) as unknown as DecodedIdToken,
+      findUserByFirebaseUid: async () => ({
+        ...verifiedUser,
+        isVerified: false,
+      }),
+    })
+  )(createRequest(createFirebaseToken()), firebaseHarness.res, firebaseHarness.next);
+
+  assert.equal(firebaseHarness.nextCalled, true);
 });

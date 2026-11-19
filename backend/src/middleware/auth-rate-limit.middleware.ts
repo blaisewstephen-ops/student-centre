@@ -18,3 +18,4 @@ export const verificationRateLimit = createAuthRateLimit(8);
 export const resendVerificationRateLimit = createAuthRateLimit(4);
 export const passwordResetRequestRateLimit = createAuthRateLimit(5);
 export const passwordResetCompleteRateLimit = createAuthRateLimit(8);
+export const usernameAvailabilityRateLimit = createAuthRateLimit(30);

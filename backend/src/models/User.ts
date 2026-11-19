@@ -4,8 +4,10 @@ export interface IUser extends Document {
   _id: Types.ObjectId;
   username: string;
   email: string;
-  passwordHash: string;
+  passwordHash?: string;
   firebaseUid?: string;
+  legacyAuth?: boolean;
+  authMigratedAt?: Date;
   displayName: string;
   avatarUrl?: string;
   bio?: string;
@@ -40,7 +42,7 @@ const userSchema = new Schema<IUser>(
     },
     passwordHash: {
       type: String,
-      required: true,
+      required: false, // Firebase-only accounts never have a bcrypt hash
       select: false, // never returned by default queries
     },
     firebaseUid: {
@@ -49,6 +51,14 @@ const userSchema = new Schema<IUser>(
       sparse: true,
       index: true,
       select: false, // internal identity mapping; never return by default
+    },
+    legacyAuth: {
+      type: Boolean,
+      select: false,
+    },
+    authMigratedAt: {
+      type: Date,
+      select: false,
     },
     displayName: {
       type: String,
