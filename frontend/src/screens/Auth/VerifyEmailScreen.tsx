@@ -8,25 +8,43 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
-  View,
 } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useAuth } from '../../context/AuthContext';
-import { resendVerification } from '../../services/auth.service';
 import { RootStackParamList } from '../../navigation/types';
 import { colors } from '../../theme/colors';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'VerifyEmail'>;
 
+function errorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+
+  const apiError = error as {
+    response?: { data?: { message?: string } };
+  };
+
+  return apiError.response?.data?.message || fallback;
+}
+
 export default function VerifyEmailScreen({ route, navigation }: Props) {
-  const { email, notice } = route.params;
-  const { verifyEmail } = useAuth();
+  const {
+    authProvider,
+    user,
+    isEmailVerified,
+    verifyEmail,
+    resendVerification,
+    logout,
+  } = useAuth();
+  const isFirebase = authProvider === 'firebase';
+  const email = route.params?.email || user?.email || '';
   const [code, setCode] = useState('');
   const [seconds, setSeconds] = useState(60);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isResending, setIsResending] = useState(false);
-  const [message, setMessage] = useState(notice || '');
-  const [errorMessage, setErrorMessage] = useState('');
+  const [message, setMessage] = useState(route.params?.notice || '');
+  const [errorText, setErrorText] = useState('');
 
   useEffect(() => {
     if (seconds <= 0) return;
@@ -35,22 +53,20 @@ export default function VerifyEmailScreen({ route, navigation }: Props) {
   }, [seconds]);
 
   async function handleVerify() {
-    if (!/^\d{6}$/.test(code)) {
-      setErrorMessage('Enter the six-digit code from your email.');
+    if (!isFirebase && !/^\d{6}$/.test(code)) {
+      setErrorText('Enter the six-digit code from your email.');
       return;
     }
 
-    setErrorMessage('');
+    setErrorText('');
     setIsSubmitting(true);
     try {
       await verifyEmail(email, code);
-      // Root navigation advances to the required academic onboarding after the session is set.
-    } catch (error: unknown) {
-      const apiError = error as { response?: { data?: { message?: string; code?: string } } };
-      setErrorMessage(apiError.response?.data?.message || 'We could not verify that code. Try again.');
-      if (apiError.response?.data?.code === 'EMAIL_ALREADY_VERIFIED') {
-        setMessage('This email is already verified. Sign in to continue.');
-      }
+      // The navigator advances automatically once the profile is verified.
+    } catch (error) {
+      setErrorText(
+        errorMessage(error, 'We could not verify your email yet. Try again.')
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -58,18 +74,25 @@ export default function VerifyEmailScreen({ route, navigation }: Props) {
 
   async function handleResend() {
     if (seconds > 0 || isResending) return;
-    setErrorMessage('');
+    setErrorText('');
     setIsResending(true);
     try {
       await resendVerification(email);
-      setMessage('If this account still needs verification, a new code has been sent.');
+      setMessage(
+        isFirebase
+          ? 'A new verification link has been sent. Check your inbox and spam folder.'
+          : 'If this account still needs verification, a new code has been sent.'
+      );
       setSeconds(60);
-    } catch (error: unknown) {
-      const apiError = error as { response?: { data?: { message?: string } } };
-      setErrorMessage(apiError.response?.data?.message || 'Unable to resend the code right now.');
+    } catch (error) {
+      setErrorText(errorMessage(error, 'Unable to resend the email right now.'));
     } finally {
       setIsResending(false);
     }
+  }
+
+  async function handleDifferentAccount() {
+    await logout().catch(() => undefined);
   }
 
   return (
@@ -78,55 +101,102 @@ export default function VerifyEmailScreen({ route, navigation }: Props) {
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>Verify your email</Text>
-        <Text style={styles.subtitle}>Enter the six-digit code sent to</Text>
-        <Text style={styles.email}>{email}</Text>
+        <Text style={styles.title}>
+          {isFirebase && isEmailVerified ? 'Email verified' : 'Verify your email'}
+        </Text>
 
-        {message ? <Text style={styles.message}>{message}</Text> : null}
-
-        <TextInput
-          style={[styles.input, styles.codeInput]}
-          value={code}
-          onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))}
-          placeholder="000000"
-          placeholderTextColor={colors.textSecondary}
-          keyboardType="number-pad"
-          textContentType="oneTimeCode"
-          autoComplete="one-time-code"
-          maxLength={6}
-          editable={!isSubmitting}
-          accessibilityLabel="Email verification code"
-        />
-
-        {errorMessage ? <Text style={styles.error}>{errorMessage}</Text> : null}
-
-        <TouchableOpacity
-          style={[styles.button, isSubmitting && styles.buttonDisabled]}
-          onPress={handleVerify}
-          disabled={isSubmitting}
-          accessibilityRole="button"
-        >
-          {isSubmitting ? <ActivityIndicator color={colors.white} /> : <Text style={styles.buttonText}>Verify email</Text>}
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          onPress={handleResend}
-          disabled={seconds > 0 || isResending}
-          style={styles.secondaryButton}
-          accessibilityRole="button"
-        >
-          {isResending ? (
-            <ActivityIndicator color={colors.primary} />
-          ) : (
-            <Text style={[styles.link, seconds > 0 && styles.disabledLink]}>
-              {seconds > 0 ? `Resend code in ${seconds}s` : 'Resend code'}
+        {isFirebase && isEmailVerified ? (
+          <>
+            <Text style={styles.message}>
+              Your email is verified. Tap "Continue" to continue your onboarding.
             </Text>
-          )}
-        </TouchableOpacity>
 
-        <TouchableOpacity onPress={() => navigation.navigate('Login')} style={styles.secondaryButton}>
-          <Text style={styles.link}>Back to sign in</Text>
-        </TouchableOpacity>
+            {errorText ? <Text style={styles.error}>{errorText}</Text> : null}
+
+            <TouchableOpacity
+              style={[styles.button, isSubmitting && styles.buttonDisabled]}
+              onPress={handleVerify}
+              disabled={isSubmitting}
+              accessibilityRole="button"
+            >
+              {isSubmitting ? (
+                <ActivityIndicator color={colors.white} />
+              ) : (
+                <Text style={styles.buttonText}>Continue</Text>
+              )}
+            </TouchableOpacity>
+          </>
+        ) : (
+          <>
+            <Text style={styles.subtitle}>
+              {isFirebase
+                ? 'Open the verification link sent to'
+                : 'Enter the six-digit code sent to'}
+            </Text>
+            <Text style={styles.email}>{email}</Text>
+
+            {message ? <Text style={styles.message}>{message}</Text> : null}
+
+            {!isFirebase ? (
+              <TextInput
+                style={[styles.input, styles.codeInput]}
+                value={code}
+                onChangeText={(value) => setCode(value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="000000"
+                placeholderTextColor={colors.textSecondary}
+                keyboardType="number-pad"
+                textContentType="oneTimeCode"
+                autoComplete="one-time-code"
+                maxLength={6}
+                editable={!isSubmitting}
+                accessibilityLabel="Email verification code"
+              />
+            ) : null}
+
+            {errorText ? <Text style={styles.error}>{errorText}</Text> : null}
+
+            <TouchableOpacity
+              style={[styles.button, isSubmitting && styles.buttonDisabled]}
+              onPress={handleVerify}
+              disabled={isSubmitting}
+              accessibilityRole="button"
+            >
+              {isSubmitting ? (
+                <ActivityIndicator color={colors.white} />
+              ) : (
+                <Text style={styles.buttonText}>
+                  {isFirebase ? 'I’ve verified my email' : 'Verify email'}
+                </Text>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={handleResend}
+              disabled={seconds > 0 || isResending}
+              style={styles.secondaryButton}
+              accessibilityRole="button"
+            >
+              {isResending ? (
+                <ActivityIndicator color={colors.primary} />
+              ) : (
+                <Text style={[styles.link, seconds > 0 && styles.disabledLink]}>
+                  {seconds > 0
+                    ? `Resend ${isFirebase ? 'link' : 'code'} in ${seconds}s`
+                    : `Resend ${isFirebase ? 'link' : 'code'}`}
+                </Text>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              onPress={isFirebase ? handleDifferentAccount : () => navigation.navigate('Login')}
+              style={styles.secondaryButton}
+            >
+              <Text style={styles.link}>
+                {isFirebase ? 'Use a different account' : 'Back to sign in'}
+              </Text>
+            </TouchableOpacity>
+          </>
+        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );

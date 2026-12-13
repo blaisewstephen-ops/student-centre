@@ -8,7 +8,8 @@ import React, {
 } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { useAuth } from './AuthContext';
-import { SERVER_BASE_URL } from '../services/api'; // Adjust the relative path to api.ts as needed
+import { SERVER_BASE_URL } from '../services/api';
+import { auth, authProvider } from '../services/firebase';
 
 interface SocketContextValue {
   socket: Socket | null;
@@ -20,14 +21,27 @@ const SocketContext = createContext<SocketContextValue>({
   isConnected: false,
 });
 
+const AUTH_ERROR_CODES = [
+  'TOKEN_EXPIRED',
+  'SESSION_REVOKED',
+  'INVALID_TOKEN',
+  'AUTH_REQUIRED',
+  'PROFILE_NOT_FOUND',
+];
+
 export function SocketProvider({ children }: { children: ReactNode }) {
   const { token, user } = useAuth();
   const socketRef = useRef<Socket | null>(null);
+  const refreshedAuth = useRef(false);
   const [isConnected, setIsConnected] = useState(false);
 
   useEffect(() => {
-    // Only connect once we have both a token and a confirmed user
-    if (!token || !user) {
+    // Only connect once we have both a token and a verified user. Unverified
+    // Firebase accounts must not open a socket; the backend would reject it.
+    const canConnect =
+      Boolean(token && user) && (authProvider !== 'firebase' || user!.isVerified);
+
+    if (!canConnect) {
       if (socketRef.current) {
         socketRef.current.disconnect();
         socketRef.current = null;
@@ -36,9 +50,11 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    refreshedAuth.current = false;
+
     const socket = io(SERVER_BASE_URL, {
       auth: { token },
-      transports: ['websocket', 'polling'], // Fallback to polling if websocket transport drops
+      transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
@@ -55,8 +71,29 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       setIsConnected(false);
     });
 
-    socket.on('connect_error', (error) => {
+    socket.on('connect_error', async (error) => {
       console.warn('[Socket] Connection error:', error.message);
+
+      // A rotated Firebase token is the common cause of a rejected
+      // handshake. Refresh once, then let Socket.IO's normal reconnect
+      // backoff take over if it still fails.
+      if (
+        authProvider === 'firebase' &&
+        !refreshedAuth.current &&
+        AUTH_ERROR_CODES.includes(error.message) &&
+        auth?.currentUser
+      ) {
+        refreshedAuth.current = true;
+        try {
+          const freshToken = await auth.currentUser.getIdToken(true);
+          if (freshToken) {
+            socket.auth = { token: freshToken };
+            socket.connect();
+          }
+        } catch {
+          // Fall through to the normal reconnect loop.
+        }
+      }
     });
 
     socketRef.current = socket;

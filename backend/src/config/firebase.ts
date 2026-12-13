@@ -100,8 +100,11 @@ export function getFirebaseAdminApp(): App {
     return cachedApp;
   }
 
+  const serviceAccount = resolveServiceAccount();
+
   cachedApp = initializeApp({
-    credential: cert(resolveServiceAccount()),
+    credential: cert(serviceAccount),
+    projectId: serviceAccount.projectId,
   });
 
   return cachedApp;

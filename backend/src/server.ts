@@ -7,11 +7,19 @@ import app from './app';
 import { env } from './config/env';
 import { connectDB } from './config/db';
 import { initSockets } from './sockets';
+import { startElectionDeadlineWorker } from './workers/election-deadline.worker';
+import { startCallInvitationExpiryWorker } from './workers/call-invitation-expiry.worker';
+import { startEventReminderWorker } from './workers/event-reminder.worker';
+import { startAcademicCalendarLifecycleWorker } from './workers/academic-calendar-lifecycle.worker';
 
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
 async function startServer() {
   await connectDB();
+  startElectionDeadlineWorker();
+  startCallInvitationExpiryWorker();
+  startEventReminderWorker();
+  startAcademicCalendarLifecycleWorker();
 
   const httpServer = http.createServer(app);
 
@@ -22,6 +30,7 @@ async function startServer() {
     },
   });
 
+  app.set('io', io);
   initSockets(io);
 
   httpServer.listen(env.PORT, () => {

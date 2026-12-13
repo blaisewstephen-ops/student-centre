@@ -34,6 +34,36 @@ export async function sendVerificationEmail(
   }
 }
 
+export async function sendPasswordChangeVerificationEmail(
+  recipient: string,
+  code: string,
+  expiryMinutes = 10
+): Promise<void> {
+  const { error } = await resend.emails.send({
+    from: env.EMAIL_FROM,
+    to: recipient,
+    subject: 'Confirm your Students\' Centre password change',
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 520px; margin: auto; color: #1A2E1E;">
+        <h2>Confirm your password change</h2>
+        <p>We received a request to change the password for your Students' Centre account.</p>
+        <p>Enter this verification code in the app:</p>
+        <div style="font-size: 30px; font-weight: bold; letter-spacing: 8px; padding: 16px; background: #f3f4f6; text-align: center;">
+          ${code}
+        </div>
+        <p>This code expires in ${expiryMinutes} minutes and can only be used once.</p>
+        <p>If you did not request this change, do not share the code. Your current password will remain unchanged.</p>
+      </div>
+    `,
+    text: `Your Students' Centre password-change verification code is ${code}. It expires in ${expiryMinutes} minutes and can only be used once. If you did not request this change, ignore this email.`,
+  });
+
+  if (error) {
+    console.error('[Email] Password-change verification delivery failed:', error.message);
+    throw new Error('Unable to send password-change verification email');
+  }
+}
+
 export async function sendPasswordResetEmail(
   recipient: string,
   resetUrl: string,

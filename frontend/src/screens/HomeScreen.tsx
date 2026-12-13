@@ -22,7 +22,11 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ResizeMode, Video } from 'expo-av';
+import { LinearGradient } from 'expo-linear-gradient';
 import { colors } from '../theme/colors';
+import AuthenticatedImage from '../components/common/AuthenticatedImage';
+import DocumentViewer from '../components/common/DocumentViewer';
+import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import * as Linking from 'expo-linking';
 import { Directory, File, Paths } from 'expo-file-system';
@@ -33,17 +37,148 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 import { useKeyboardHandler } from 'react-native-keyboard-controller';
-import { initialEvents, EventItem, EventDetailModal } from './EventsScreen';
+import {
+  EventItem,
+  EventDetailModal,
+  mapEventDtoToItem,
+} from './EventsScreen';
+import { EventDto, fetchEvents } from '../services/event.service';
 import { fetchAcademicProfile, updateActiveUnit } from '../services/academic-profile.service';
-import { deleteUnitPost, fetchUnitPosts, createUnitPost, updateUnitPost } from '../services/posts.service';
-import type { PostDto } from '../services/posts.service';
+import {
+  deleteUnitPost,
+  fetchUnitPosts,
+  fetchPostById,
+  createUnitPost,
+  updateUnitPost,
+  fetchPostDiscussions,
+  createPostDiscussion,
+  updatePostDiscussion,
+  deletePostDiscussion,
+} from '../services/posts.service';
+import type { PostDto, PostDiscussionDto, PostDiscussionKind } from '../services/posts.service';
 import { useAuth } from '../context/AuthContext';
+import { savePostDocumentOffline } from '../services/downloads.service';
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
+
+const POST_BACKGROUND_OPTIONS: Array<{
+  id: string;
+  name: string;
+  colors: [string, string];
+  textColor: string;
+}> = [
+  { id: 'forest-slate', name: 'Forest Slate', colors: ['#14533C', '#14533C'], textColor: '#FFFFFF' },
+  { id: 'eucalyptus-mist', name: 'Eucalyptus Mist', colors: ['#E3F4EA', '#E3F4EA'], textColor: '#1A2E1E' },
+  { id: 'teal-canopy', name: 'Teal Canopy', colors: ['#0F766E', '#0F766E'], textColor: '#FFFFFF' },
+  { id: 'seafoam-wash', name: 'Seafoam Wash', colors: ['#CCFBF1', '#CCFBF1'], textColor: '#134E4A' },
+  { id: 'olive-leaf', name: 'Olive Leaf', colors: ['#4D7C0F', '#4D7C0F'], textColor: '#FFFFFF' },
+  { id: 'terracotta-clay', name: 'Terracotta Clay', colors: ['#C2410C', '#C2410C'], textColor: '#FFFFFF' },
+  { id: 'warm-apricot', name: 'Warm Apricot', colors: ['#FFEDD5', '#FFEDD5'], textColor: '#7C2D12' },
+  { id: 'golden-amber', name: 'Golden Amber', colors: ['#D97706', '#D97706'], textColor: '#FFFFFF' },
+  { id: 'sunlit-ochre', name: 'Sunlit Ochre', colors: ['#FEF3C7', '#FEF3C7'], textColor: '#78350F' },
+  { id: 'berry-plum', name: 'Berry Plum', colors: ['#881337', '#881337'], textColor: '#FFFFFF' },
+  { id: 'midnight-indigo', name: 'Midnight Indigo', colors: ['#1E3A8A', '#1E3A8A'], textColor: '#FFFFFF' },
+  { id: 'periwinkle-sky', name: 'Periwinkle Sky', colors: ['#E0E7FF', '#E0E7FF'], textColor: '#1E1B4B' },
+  { id: 'charcoal-ink', name: 'Charcoal Ink', colors: ['#1F2937', '#1F2937'], textColor: '#F9FAFB' },
+  { id: 'emerald-to-teal', name: 'Emerald to Teal', colors: ['#129A51', '#0D9488'], textColor: '#FFFFFF' },
+  { id: 'sage-to-warm-sand', name: 'Sage to Warm Sand', colors: ['#D1FAE5', '#FEF3C7'], textColor: '#1A2E1E' },
+];
+
+const MAX_COLOR_BG_WORDS = 32;
+const MAX_COLOR_BG_FONT_SIZE = 27;
+const MIN_COLOR_BG_FONT_SIZE = 17;
+
+function getPostFontSize(text: string): number {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  const progress = Math.min(1, Math.max(0, (words - 1) / (MAX_COLOR_BG_WORDS - 1)));
+  return Math.round(
+    MAX_COLOR_BG_FONT_SIZE -
+      progress * (MAX_COLOR_BG_FONT_SIZE - MIN_COLOR_BG_FONT_SIZE),
+  );
+}
+
+function PostBackgroundText({
+  text,
+  backgroundStyle,
+  detail = false,
+  hasDocument = false,
+  onOpenDocument,
+}: {
+  text: string;
+  backgroundStyle?: string;
+  detail?: boolean;
+  hasDocument?: boolean;
+  onOpenDocument?: () => void;
+}) {
+  const option = POST_BACKGROUND_OPTIONS.find((item) => item.id === backgroundStyle);
+  const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
+  const useColorBackground = Boolean(option) && wordCount <= MAX_COLOR_BG_WORDS;
+
+  if (!useColorBackground || !option) {
+    return (
+      <View>
+        <Text
+          style={[
+            detail ? styles.postDetailText : styles.postText,
+            styles.postTextOverflow,
+          ]}
+        >
+          {text}
+        </Text>
+        {hasDocument && onOpenDocument ? (
+          <TouchableOpacity style={styles.openDocumentButton} onPress={onOpenDocument}>
+            <Ionicons name="document-text-outline" size={17} color="#fff" />
+            <Text style={styles.openDocumentButtonText}>Open Document</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+    );
+  }
+
+  const fontSize = getPostFontSize(text);
+  const content = (
+    <Text
+      style={[
+        styles.postBackgroundText,
+        {
+          color: option.textColor,
+          fontSize,
+          lineHeight: Math.ceil(fontSize * 1.4),
+        },
+      ]}
+    >
+      {text}
+    </Text>
+  );
+
+  return (
+    <View
+      style={[
+        detail ? styles.postBackgroundDetail : styles.postBackgroundPreview,
+        hasDocument && styles.postBackgroundWithDocument,
+      ]}
+    >
+      {option.colors.length > 1 ? (
+        <LinearGradient colors={option.colors} style={StyleSheet.absoluteFillObject} />
+      ) : (
+        <View style={[StyleSheet.absoluteFillObject, { backgroundColor: option.colors[0] }]} />
+      )}
+      {content}
+      {hasDocument && onOpenDocument ? (
+        <TouchableOpacity style={styles.openDocumentButtonOnBackground} onPress={onOpenDocument}>
+          <Ionicons name="document-text-outline" size={17} color="#fff" />
+          <Text style={styles.openDocumentButtonText}>Open Document</Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+}
 
 interface ReplyItem {
   id: string;
   author: string;
+  authorId: string;
+  avatar: string;
   text: string;
   timestamp: string;
 }
@@ -51,6 +186,8 @@ interface ReplyItem {
 interface CommentItemData {
   id: string;
   author: string;
+  authorId: string;
+  avatar: string;
   isAuthor: boolean;
   text: string;
   image?: string;
@@ -62,10 +199,16 @@ interface Post {
   authorId: string;
   courseUnit: string;
   author: string;
+  avatarUrl: string;
+  authorQuote?: string;
   subtitle: string;
   text: string;
+  backgroundStyle?: string;
   mediaUri?: string;
   mediaType?: 'image' | 'video' | null;
+  documentUri?: string;
+  documentFileName?: string;
+  documentExtension?: 'pdf' | 'docx' | 'txt' | '';
   commentsCount: number;
   challengesCount: number;
 }
@@ -73,11 +216,49 @@ interface Post {
 function formatPostTimestamp(value: string): string {
   const timestamp = new Date(value).getTime();
   if (!Number.isFinite(timestamp)) return 'Recently';
+
   const ageMs = Math.max(0, Date.now() - timestamp);
-  if (ageMs < 60_000) return 'Just now';
-  if (ageMs < 3_600_000) return `${Math.floor(ageMs / 60_000)}m ago`;
-  if (ageMs < 86_400_000) return `${Math.floor(ageMs / 3_600_000)}h ago`;
-  return new Date(value).toLocaleDateString();
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+
+  if (ageMs < minute) return 'Just now';
+  if (ageMs < hour) return `${Math.floor(ageMs / minute)}m ago`;
+  if (ageMs < day) return `${Math.floor(ageMs / hour)}h ago`;
+  if (ageMs < 7 * day) return `${Math.floor(ageMs / day)} ${Math.floor(ageMs / day) === 1 ? 'day' : 'days'} ago`;
+  if (ageMs < 30 * day) {
+    const weeks = Math.floor(ageMs / (7 * day));
+    return `${weeks} ${weeks === 1 ? 'week' : 'weeks'} ago`;
+  }
+  if (ageMs < 365 * day) {
+    const months = Math.floor(ageMs / (30 * day));
+    return `${months} ${months === 1 ? 'month' : 'months'} ago`;
+  }
+
+  const years = Math.floor(ageMs / (365 * day));
+  return `${years} ${years === 1 ? 'year' : 'years'} ago`;
+}
+
+function mapDiscussionDto(
+  item: PostDiscussionDto,
+  currentUserId: string,
+): CommentItemData {
+  return {
+    id: item.id,
+    author: item.author?.trim() || item.username?.trim() || 'Student',
+    authorId: item.authorId || '',
+    avatar: item.avatar || '',
+    isAuthor: item.authorId === currentUserId,
+    text: item.text,
+    replies: (item.replies || []).map(reply => ({
+      id: reply.id,
+      author: reply.author?.trim() || reply.username?.trim() || 'Student',
+      authorId: reply.authorId || '',
+      avatar: reply.avatar || '',
+      text: reply.text,
+      timestamp: formatPostTimestamp(reply.createdAt),
+    })),
+  };
 }
 
 function mapPostDto(post: PostDto): Post {
@@ -86,10 +267,16 @@ function mapPostDto(post: PostDto): Post {
     authorId: post.author.id,
     courseUnit: post.courseUnit,
     author: post.author.displayName || post.author.username || 'Student',
+    avatarUrl: post.author.avatarUrl || '',
+    authorQuote: post.author.quote || '',
     subtitle: formatPostTimestamp(post.createdAt),
     text: post.text,
+    backgroundStyle: post.backgroundStyle || undefined,
     mediaUri: post.mediaUri || undefined,
     mediaType: post.mediaType,
+    documentUri: post.documentUri || undefined,
+    documentFileName: post.documentFileName || undefined,
+    documentExtension: post.documentExtension || undefined,
     commentsCount: post.commentsCount,
     challengesCount: post.challengesCount,
   };
@@ -126,20 +313,57 @@ function useGradualKeyboardHeight() {
 export function CreatePostScreen({
   onClose,
   onSubmit,
+  onPreviewDocument,
   initialText = '',
   initialMediaUri = '',
+  initialBackgroundStyle = '',
+  initialDocumentUri = '',
+  initialDocumentFileName = '',
+  initialDocumentExtension = '',
   isEditing = false,
 }: {
   onClose: () => void;
-  onSubmit: (text: string, mediaUri?: string) => Promise<void>;
+  onPreviewDocument?: (uri: string, name: string, extension: string) => void;
+  onSubmit: (
+    text: string,
+    mediaUri?: string,
+    backgroundStyle?: string,
+    documentUri?: string,
+    documentFileName?: string,
+    removeDocument?: boolean
+  ) => Promise<void>;
   initialText?: string;
   initialMediaUri?: string;
+  initialBackgroundStyle?: string;
+  initialDocumentUri?: string;
+  initialDocumentFileName?: string;
+  initialDocumentExtension?: string;
   isEditing?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const [text, setText] = useState(initialText);
   const [mediaUri, setMediaUri] = useState<string | null>(initialMediaUri || null);
   const [captionText, setCaptionText] = useState(initialMediaUri ? initialText : '');
+  const [selectedBackgroundStyle, setSelectedBackgroundStyle] = useState(initialBackgroundStyle);
+  const [selectedDocument, setSelectedDocument] = useState<{
+    uri: string;
+    name: string;
+    extension: 'pdf' | 'docx' | 'txt';
+    mimeType: string;
+  } | null>(
+    initialDocumentUri
+      ? {
+          uri: initialDocumentUri,
+          name: initialDocumentFileName || 'Document',
+          extension: (initialDocumentExtension || initialDocumentFileName.split('.').pop() || 'pdf').toLowerCase() as 'pdf' | 'docx' | 'txt',
+          mimeType: '',
+        }
+      : null
+  );
+  const [documentToast, setDocumentToast] = useState('');
+  const selectedBackground = POST_BACKGROUND_OPTIONS.find((item) => item.id === selectedBackgroundStyle);
+  const composerWordCount = text.trim().split(/\s+/).filter(Boolean).length;
+  const useComposerBackground = Boolean(selectedBackground && composerWordCount <= 40);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const pickImage = async () => {
@@ -150,7 +374,61 @@ export function CreatePostScreen({
     });
 
     if (!result.canceled && result.assets && result.assets.length > 0) {
+      if (!mediaUri) setCaptionText(text);
+      setSelectedDocument(null);
       setMediaUri(result.assets[0].uri);
+    }
+  };
+
+  const showDocumentToast = (message: string) => {
+    setDocumentToast(message);
+    setTimeout(() => setDocumentToast(''), 3000);
+  };
+
+  const pickDocument = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: [
+          'application/pdf',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'text/plain',
+        ],
+        multiple: false,
+        copyToCacheDirectory: true,
+      });
+
+      if (result.canceled || !result.assets?.length) return;
+
+      const asset = result.assets[0];
+      const name = asset.name || 'document';
+      const extension = name.split('.').pop()?.toLowerCase() || '';
+      const allowed = ['pdf', 'docx', 'txt'];
+      const mimeTypes: Record<string, string> = {
+        pdf: 'application/pdf',
+        docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        txt: 'text/plain',
+      };
+
+      if (
+        !allowed.includes(extension) ||
+        (asset.mimeType &&
+          asset.mimeType !== mimeTypes[extension] &&
+          asset.mimeType !== 'application/octet-stream')
+      ) {
+        showDocumentToast('Please upload a PDF, DOCX, or TXT document.');
+        return;
+      }
+
+      if (mediaUri) setText(captionText);
+      setMediaUri(null);
+      setSelectedDocument({
+        uri: asset.uri,
+        name,
+        extension: extension as 'pdf' | 'docx' | 'txt',
+        mimeType: mimeTypes[extension],
+      });
+    } catch {
+      showDocumentToast('Unable to select the document. Please try again.');
     }
   };
 
@@ -165,7 +443,7 @@ export function CreatePostScreen({
         <Text style={styles.headerTitle}>{isEditing ? 'Edit Post' : 'Create Post'}</Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView contentContainerStyle={[styles.scrollContent, styles.createPostScrollContent]}>
         {mediaUri ? (
           <View style={styles.previewContainer}>
             <View style={styles.mediaPreviewWrapper}>
@@ -188,21 +466,101 @@ export function CreatePostScreen({
             />
           </View>
         ) : (
-          <TextInput
-            style={styles.initialTextInput}
-            placeholder="What's on your mind?"
-            placeholderTextColor="#888"
-            multiline
-            value={text}
-            onChangeText={setText}
-          />
+          <View style={styles.createPostTextContent}>
+            <View style={styles.composerTextPreview}>
+              {useComposerBackground ? (
+                <LinearGradient colors={selectedBackground!.colors} style={StyleSheet.absoluteFillObject} />
+              ) : null}
+              {selectedDocument ? (
+                <View style={styles.composerDocumentPreview}>
+                  <Text style={styles.composerDocumentName} numberOfLines={1}>
+                    {selectedDocument.name}
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.openDocumentButton}
+                    onPress={() => {
+                      if (onPreviewDocument) {
+                        onPreviewDocument(
+                          selectedDocument.uri,
+                          selectedDocument.name,
+                          selectedDocument.extension
+                        );
+                      }
+                    }}
+                  >
+                    <Ionicons name="document-text-outline" size={17} color="#fff" />
+                    <Text style={styles.openDocumentButtonText}>Open Document</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => setSelectedDocument(null)} accessibilityLabel="Remove document">
+                    <Ionicons name="close-circle" size={23} color="#d32f2f" />
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+              <TextInput
+                style={[
+                  styles.initialTextInput,
+                  {
+                    color: useComposerBackground ? selectedBackground?.textColor || '#333' : '#333',
+                    fontSize: useComposerBackground ? getPostFontSize(text) : 16,
+                  },
+                ]}
+                placeholder="What's on your mind?"
+                placeholderTextColor={useComposerBackground && selectedBackground ? `${selectedBackground.textColor}99` : '#888'}
+                multiline
+                value={text}
+                onChangeText={setText}
+              />
+            </View>
+            <Text style={styles.backgroundPaletteLabel}>Post background</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.backgroundPaletteScroll} contentContainerStyle={styles.backgroundPalette}>
+              <TouchableOpacity
+                style={[
+                  styles.backgroundSwatch,
+                  styles.noBackgroundSwatch,
+                  !selectedBackgroundStyle && styles.backgroundSwatchSelected,
+                ]}
+                onPress={() => setSelectedBackgroundStyle('')}
+                accessibilityRole="button"
+                accessibilityLabel="No background"
+              >
+                <Ionicons name="ban-outline" size={20} color="#666" />
+              </TouchableOpacity>
+              {POST_BACKGROUND_OPTIONS.map((option) => (
+                <TouchableOpacity
+                  key={option.id}
+                  style={[
+                    styles.backgroundSwatch,
+                    selectedBackgroundStyle === option.id && styles.backgroundSwatchSelected,
+                  ]}
+                  onPress={() => setSelectedBackgroundStyle(option.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={option.name}
+                >
+                  {option.colors.length > 1 ? (
+                    <LinearGradient colors={option.colors} style={styles.backgroundSwatchFill} />
+                  ) : (
+                    <View style={[styles.backgroundSwatchFill, { backgroundColor: option.colors[0] }]} />
+                  )}
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
         )}
       </ScrollView>
 
-      <TouchableOpacity style={styles.mediaPickerBar} onPress={pickImage}>
-        <Ionicons name="image-outline" size={24} color="#2e7d32" />
-        <Text style={styles.mediaPickerText}>Photos/videos</Text>
-      </TouchableOpacity>
+      <View style={styles.mediaPickerBar}>
+        <TouchableOpacity style={styles.mediaPickerOption} onPress={pickImage}>
+          <Ionicons name="image-outline" size={24} color="#2e7d32" />
+          <Text style={styles.mediaPickerText}>Photos/videos</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.mediaPickerOption} onPress={pickDocument}>
+          <Ionicons name="document-text-outline" size={24} color="#2e7d32" />
+          <Text style={styles.mediaPickerText}>Documents</Text>
+        </TouchableOpacity>
+      </View>
+      {documentToast ? (
+        <Text style={styles.documentToast}>{documentToast}</Text>
+      ) : null}
 
       <View style={styles.createPostActions}>
         <TouchableOpacity
@@ -218,13 +576,24 @@ export function CreatePostScreen({
           style={[styles.createPostActionButton, styles.submitActionButton]}
           onPress={async () => {
             const postText = mediaUri ? captionText : text;
-            if (!postText.trim() && !mediaUri) {
-              Alert.alert('Post is empty', 'Write something or attach a photo or video.');
+            if (!postText.trim() && !mediaUri && !selectedDocument) {
+              Alert.alert('Post is empty', 'Write something or attach a photo, video, or document.');
               return;
             }
             setIsSubmitting(true);
             try {
-              await onSubmit(postText, mediaUri || undefined);
+              const localDocumentUri = selectedDocument?.uri.startsWith('file://') || selectedDocument?.uri.startsWith('content://')
+                ? selectedDocument.uri
+                : undefined;
+              const removeDocument = Boolean(initialDocumentUri && !selectedDocument && !mediaUri);
+              await onSubmit(
+                postText,
+                mediaUri || undefined,
+                mediaUri ? undefined : selectedBackgroundStyle || undefined,
+                localDocumentUri,
+                localDocumentUri ? selectedDocument?.name : undefined,
+                removeDocument
+              );
               if (isEditing) Alert.alert('Success', 'Post updated successfully');
               onClose();
             } catch (error: any) {
@@ -254,30 +623,115 @@ export function CommentsModal({
   title = "Comments",
   initialData = [],
   onDataChange,
+  onCountChange,
+  postId,
+  kind,
+  currentUserId,
+  navigation,
+  targetDiscussionId,
+  parentDiscussionId,
 }: {
   visible: boolean;
   onClose: () => void;
   title?: string;
   initialData?: CommentItemData[];
   onDataChange?: (updatedComments: CommentItemData[]) => void;
+  onCountChange?: (delta: number) => void;
+  postId: string;
+  kind: PostDiscussionKind;
+  currentUserId: string;
+  navigation: any;
+  targetDiscussionId?: string;
+  parentDiscussionId?: string;
 }) {
   const insets = useSafeAreaInsets();
   const keyboardHeight = useGradualKeyboardHeight();
   const [comments, setComments] = useState<CommentItemData[]>(initialData);
+  const [totalCount, setTotalCount] = useState(initialData.length);
+  const [isLoadingDiscussions, setIsLoadingDiscussions] = useState(false);
+  const [isLoadingMoreDiscussions, setIsLoadingMoreDiscussions] = useState(false);
+  const [isSavingDiscussion, setIsSavingDiscussion] = useState(false);
+  const onDataChangeRef = useRef(onDataChange);
+  const onCountChangeRef = useRef(onCountChange);
+  const commentsRef = useRef<CommentItemData[]>(initialData);
+  const nextCursorRef = useRef<string | null>(null);
+  const hasMoreRef = useRef(false);
+  const loadingMoreRef = useRef(false);
+  const discussionRequestKeyRef = useRef('');
 
   useEffect(() => {
-    setComments(initialData);
-  }, [initialData]);
+    onDataChangeRef.current = onDataChange;
+  }, [onDataChange]);
+
+  useEffect(() => {
+    onCountChangeRef.current = onCountChange;
+  }, [onCountChange]);
+
+  useEffect(() => {
+    if (!visible || !postId) {
+      discussionRequestKeyRef.current = '';
+      return;
+    }
+
+    let cancelled = false;
+    const requestKey = `${postId}:${kind}:${targetDiscussionId || ''}:${currentUserId}`;
+    discussionRequestKeyRef.current = requestKey;
+
+    setIsLoadingDiscussions(true);
+    setIsLoadingMoreDiscussions(false);
+    loadingMoreRef.current = false;
+    nextCursorRef.current = null;
+    hasMoreRef.current = false;
+    setTotalCount(0);
+
+    fetchPostDiscussions(postId, kind, { targetDiscussionId })
+      .then(page => {
+        if (cancelled || discussionRequestKeyRef.current !== requestKey) return;
+
+        const mapped = page.discussions.map(item =>
+          mapDiscussionDto(item, currentUserId)
+        );
+
+        commentsRef.current = mapped;
+        setComments(mapped);
+        setTotalCount(page.totalCount);
+        nextCursorRef.current = page.nextCursor;
+        hasMoreRef.current = page.hasMore;
+        onDataChangeRef.current?.(mapped);
+      })
+      .catch(error => {
+        if (cancelled) return;
+        const message = error instanceof Error
+          ? error.message
+          : 'Could not load this discussion.';
+        Alert.alert('Discussion unavailable', message);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingDiscussions(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, postId, kind, currentUserId, targetDiscussionId]);
 
   const [modalHeightState, setModalHeightState] = useState<'threeQuarter' | 'full'>('threeQuarter');
   const [inputText, setInputText] = useState('');
-  const [selectedMedia, setSelectedMedia] = useState<string | null>(null);
 
   const [activeItem, setActiveItem] = useState<CommentItemData | null>(null);
   const [actionSheetVisible, setActionSheetVisible] = useState(false);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const [expandedReplies, setExpandedReplies] = useState<{ [key: string]: boolean }>({});
+  const discussionScrollRef = useRef<ScrollView | null>(null);
+
+  useEffect(() => {
+    if (!visible || !targetDiscussionId) return;
+    setModalHeightState('full');
+    if (parentDiscussionId) {
+      setExpandedReplies(prev => ({ ...prev, [parentDiscussionId]: true }));
+    }
+  }, [visible, targetDiscussionId, parentDiscussionId]);
   
   const [viewingMediaUri, setViewingMediaUri] = useState<string | null>(null);
 
@@ -297,17 +751,6 @@ export function CommentsModal({
       },
     })
   ).current;
-
-  const pickCommentMedia = async () => {
-    let result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.All,
-      allowsEditing: true,
-      quality: 0.8,
-    });
-    if (!result.canceled && result.assets && result.assets.length > 0) {
-      setSelectedMedia(result.assets[0].uri);
-    }
-  };
 
   const handleDownloadMedia = async (uri: string) => {
   try {
@@ -350,45 +793,117 @@ export function CommentsModal({
 
 
   const updateCommentsState = (newComments: CommentItemData[]) => {
+    commentsRef.current = newComments;
     setComments(newComments);
-    if (onDataChange) {
-      onDataChange(newComments);
+    onDataChangeRef.current?.(newComments);
+  };
+
+  const loadMoreDiscussions = async () => {
+    const requestKey = discussionRequestKeyRef.current;
+    const cursor = nextCursorRef.current;
+
+    if (
+      !visible ||
+      !postId ||
+      !requestKey ||
+      !cursor ||
+      !hasMoreRef.current ||
+      loadingMoreRef.current
+    ) {
+      return;
+    }
+
+    loadingMoreRef.current = true;
+    setIsLoadingMoreDiscussions(true);
+
+    try {
+      const page = await fetchPostDiscussions(postId, kind, { cursor });
+
+      if (discussionRequestKeyRef.current !== requestKey) return;
+
+      const mapped = page.discussions.map(item =>
+        mapDiscussionDto(item, currentUserId)
+      );
+      const existingIds = new Set(commentsRef.current.map(item => item.id));
+      const merged = [
+        ...commentsRef.current,
+        ...mapped.filter(item => !existingIds.has(item.id)),
+      ];
+
+      updateCommentsState(merged);
+      setTotalCount(page.totalCount);
+      nextCursorRef.current = page.nextCursor;
+      hasMoreRef.current = page.hasMore;
+    } catch (error) {
+      if (discussionRequestKeyRef.current === requestKey) {
+        const message = error instanceof Error
+          ? error.message
+          : 'Could not load more discussions.';
+        Alert.alert('Discussion unavailable', message);
+      }
+    } finally {
+      if (discussionRequestKeyRef.current === requestKey) {
+        loadingMoreRef.current = false;
+        setIsLoadingMoreDiscussions(false);
+      }
     }
   };
 
-  const handleSend = () => {
-    if (!inputText.trim() && !selectedMedia) return;
+  const handleSend = async () => {
+    const text = inputText.trim();
+    if (!text || isSavingDiscussion || !postId) return;
 
-    if (editingItemId) {
-      const updated = comments.map(c => c.id === editingItemId ? { ...c, text: inputText } : c);
-      updateCommentsState(updated);
-      setEditingItemId(null);
-    } else if (replyingToId) {
-      const updated = comments.map(c => {
-        if (c.id === replyingToId) {
-          return {
-            ...c,
-            replies: [...c.replies, { id: Date.now().toString(), author: 'You', text: inputText, timestamp: 'Just now' }]
-          };
-        }
-        return c;
-      });
-      updateCommentsState(updated);
-      setReplyingToId(null);
-    } else {
-      const newComment: CommentItemData = {
-        id: Date.now().toString(),
-        author: 'You',
-        isAuthor: true,
-        text: inputText,
-        image: selectedMedia || undefined,
-        replies: []
-      };
-      updateCommentsState([newComment, ...comments]);
+    setIsSavingDiscussion(true);
+    try {
+      if (editingItemId) {
+        await updatePostDiscussion(postId, editingItemId, text);
+        const updated = comments.map(item =>
+          item.id === editingItemId ? { ...item, text } : item
+        );
+        updateCommentsState(updated);
+        setEditingItemId(null);
+      } else if (replyingToId) {
+        const created = await createPostDiscussion(postId, kind, text, replyingToId);
+        const reply = mapDiscussionDto(created, currentUserId);
+        const updated = comments.map(item =>
+          item.id === replyingToId
+            ? {
+                ...item,
+                replies: [
+                  ...item.replies,
+                  {
+                    id: reply.id,
+                    author: reply.author,
+                    authorId: reply.authorId,
+                    avatar: reply.avatar,
+                    text: reply.text,
+                    timestamp: formatPostTimestamp(created.createdAt),
+                  },
+                ],
+              }
+            : item
+        );
+        updateCommentsState(updated);
+        setReplyingToId(null);
+      } else {
+        const created = await createPostDiscussion(postId, kind, text);
+        updateCommentsState([
+          mapDiscussionDto(created, currentUserId),
+          ...commentsRef.current,
+        ]);
+        setTotalCount(prev => prev + 1);
+        onCountChangeRef.current?.(1);
+      }
+
+      setInputText('');
+    } catch (error) {
+      const message = error instanceof Error
+        ? error.message
+        : 'Could not save your discussion.';
+      Alert.alert('Unable to save', message);
+    } finally {
+      setIsSavingDiscussion(false);
     }
-
-    setInputText('');
-    setSelectedMedia(null);
   };
 
   const toggleRepliesExpansion = (id: string) => {
@@ -416,23 +931,70 @@ export function CommentsModal({
                   <Ionicons name="arrow-back" size={24} color="#333" />
                 </TouchableOpacity>
               ) : null}
-              <Text style={styles.modalTitle}>{title} ({comments.length})</Text>
+              <Text style={styles.modalTitle}>{title} ({totalCount})</Text>
               <TouchableOpacity onPress={onClose}>
                 <Ionicons name="close" size={24} color="#333" />
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.commentsList}>
+            <ScrollView
+              ref={discussionScrollRef}
+              style={styles.commentsList}
+              onScroll={({ nativeEvent }) => {
+                const { contentOffset, layoutMeasurement, contentSize } = nativeEvent;
+                if (
+                  contentOffset.y + layoutMeasurement.height >=
+                  contentSize.height - 180
+                ) {
+                  void loadMoreDiscussions();
+                }
+              }}
+              scrollEventThrottle={300}
+            >
               {comments.map((item) => {
                 const isExpanded = expandedReplies[item.id];
                 return (
-                  <View key={item.id} style={styles.commentBlock}>
+                  <View
+                    key={item.id}
+                    onLayout={event => {
+                      if (targetDiscussionId === item.id && !parentDiscussionId) {
+                        discussionScrollRef.current?.scrollTo({
+                          y: Math.max(0, event.nativeEvent.layout.y - 24),
+                          animated: true,
+                        });
+                      }
+                    }}
+                    style={[
+                      styles.commentBlock,
+                      targetDiscussionId === item.id && !parentDiscussionId && {
+                        backgroundColor: '#e8f5e9',
+                        borderWidth: 2,
+                        borderColor: '#129A51',
+                        borderRadius: 10,
+                        padding: 8,
+                      },
+                    ]}
+                  >
                     <View style={styles.commentRowContainer}>
-                      <View style={styles.authorAvatarSmall}>
+                      <TouchableOpacity
+                        style={styles.authorAvatarSmall}
+                        onPress={() => item.authorId && navigation.navigate('UserProfile', { userId: item.authorId })}
+                        disabled={!item.authorId}
+                        accessibilityRole="button"
+                        accessibilityLabel={`View ${item.author}'s student profile`}
+                      >
                         <Text style={styles.avatarInitials}>
                           {item.author.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
                         </Text>
-                      </View>
+                        {item.avatar ? (
+                          <AuthenticatedImage
+                            uri={item.avatar}
+                            style={styles.discussionAvatarImage}
+                            resizeMode="cover"
+                            accessibilityLabel={`${item.author}'s profile photo`}
+                          />
+                        ) : null}
+                      </TouchableOpacity>
 
                       <TouchableOpacity
                         onLongPress={() => {
@@ -441,7 +1003,14 @@ export function CommentsModal({
                         }}
                         style={styles.commentBubble}
                       >
-                        <Text style={styles.commentAuthor}>{item.author}</Text>
+                        <TouchableOpacity
+                          onPress={() => item.authorId && navigation.navigate('UserProfile', { userId: item.authorId })}
+                          disabled={!item.authorId}
+                          accessibilityRole="button"
+                          accessibilityLabel={`View ${item.author}'s student profile`}
+                        >
+                          <Text style={styles.commentAuthor}>{item.author}</Text>
+                        </TouchableOpacity>
                         <Text style={styles.commentText}>{item.text}</Text>
                         {item.image ? (
                           <TouchableOpacity onPress={() => setViewingMediaUri(item.image || null)}>
@@ -460,8 +1029,54 @@ export function CommentsModal({
                         </TouchableOpacity>
 
                         {isExpanded && item.replies.map(reply => (
-                          <View key={reply.id} style={styles.replyItem}>
-                            <Text style={styles.replyAuthor}>{reply.author}</Text>
+                          <View
+                            key={reply.id}
+                            onLayout={event => {
+                              if (targetDiscussionId === reply.id) {
+                                discussionScrollRef.current?.scrollTo({
+                                  y: Math.max(0, event.nativeEvent.layout.y - 24),
+                                  animated: true,
+                                });
+                              }
+                            }}
+                            style={[
+                              styles.replyItem,
+                              targetDiscussionId === reply.id && {
+                                backgroundColor: '#e8f5e9',
+                                borderWidth: 2,
+                                borderColor: '#129A51',
+                              },
+                            ]}
+                          >
+                            <View style={styles.replyAuthorRow}>
+                              <TouchableOpacity
+                                style={styles.replyAvatar}
+                                onPress={() => reply.authorId && navigation.navigate('UserProfile', { userId: reply.authorId })}
+                                disabled={!reply.authorId}
+                                accessibilityRole="button"
+                                accessibilityLabel={`View ${reply.author}'s student profile`}
+                              >
+                                <Text style={styles.avatarInitials}>
+                                  {reply.author.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
+                                </Text>
+                                {reply.avatar ? (
+                                  <AuthenticatedImage
+                                    uri={reply.avatar}
+                                    style={styles.replyAvatarImage}
+                                    resizeMode="cover"
+                                    accessibilityLabel={`${reply.author}'s profile photo`}
+                                  />
+                                ) : null}
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                onPress={() => reply.authorId && navigation.navigate('UserProfile', { userId: reply.authorId })}
+                                disabled={!reply.authorId}
+                                accessibilityRole="button"
+                                accessibilityLabel={`View ${reply.author}'s student profile`}
+                              >
+                                <Text style={styles.replyAuthor}>{reply.author}</Text>
+                              </TouchableOpacity>
+                            </View>
                             <Text style={styles.replyText}>{reply.text}</Text>
                           </View>
                         ))}
@@ -470,21 +1085,18 @@ export function CommentsModal({
                   </View>
                 );
               })}
-            </ScrollView>
 
-            {selectedMedia && (
-              <View style={styles.inputMediaPreviewContainer}>
-                <Image source={{ uri: selectedMedia }} style={styles.inputMediaThumb} />
-                <TouchableOpacity onPress={() => setSelectedMedia(null)}>
-                  <Ionicons name="close-circle" size={20} color="#666" />
-                </TouchableOpacity>
-              </View>
-            )}
+              {isLoadingMoreDiscussions ? (
+                <View style={{ paddingVertical: 16, alignItems: 'center' }}>
+                  <ActivityIndicator size="small" color="#129A51" />
+                  <Text style={{ marginTop: 6, color: '#666' }}>
+                    Loading more…
+                  </Text>
+                </View>
+              ) : null}
+</ScrollView>
 
             <View style={[styles.inputBarContainer, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-              <TouchableOpacity onPress={pickCommentMedia} style={styles.inputIconBtn}>
-                <Ionicons name="image-outline" size={22} color="#2e7d32" />
-              </TouchableOpacity>
               <TextInput
                 style={styles.commentTextInput}
                 placeholder={replyingToId ? "Write a reply..." : editingItemId ? "Edit..." : `Write a ${title.toLowerCase().slice(0, -1)}...`}
@@ -493,7 +1105,11 @@ export function CommentsModal({
                 onChangeText={setInputText}
                 multiline
               />
-              <TouchableOpacity onPress={handleSend} style={styles.sendBtn}>
+              <TouchableOpacity
+                onPress={handleSend}
+                style={styles.sendBtn}
+                disabled={isSavingDiscussion || isLoadingDiscussions}
+              >
                 <Ionicons name="send" size={18} color="#2e7d32" />
               </TouchableOpacity>
             </View>
@@ -547,9 +1163,26 @@ export function CommentsModal({
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.actionRow}
-                  onPress={() => {
+                  onPress={async () => {
+                    if (!activeItem || isSavingDiscussion) return;
                     setActionSheetVisible(false);
-                    updateCommentsState(comments.filter(c => c.id !== activeItem.id));
+                    setIsSavingDiscussion(true);
+                    try {
+                      await deletePostDiscussion(postId, activeItem.id);
+                      updateCommentsState(
+                        commentsRef.current.filter(item => item.id !== activeItem.id)
+                      );
+                      setTotalCount(prev => Math.max(0, prev - 1));
+                      onCountChangeRef.current?.(-1);
+                      setActiveItem(null);
+                    } catch (error) {
+                      const message = error instanceof Error
+                        ? error.message
+                        : 'Could not delete this discussion.';
+                      Alert.alert('Unable to delete', message);
+                    } finally {
+                      setIsSavingDiscussion(false);
+                    }
                   }}
                 >
                   <Ionicons name="trash-outline" size={20} color="#d32f2f" />
@@ -600,6 +1233,7 @@ export function PostDetailModal({
   onOpenComments,
   onOpenChallenges,
   onShare,
+  navigation,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -609,6 +1243,7 @@ export function PostDetailModal({
   onOpenComments: () => void;
   onOpenChallenges: () => void;
   onShare: () => void;
+  navigation: any;
 }) {
   if (!post) return null;
 
@@ -624,14 +1259,47 @@ export function PostDetailModal({
 
         <ScrollView contentContainerStyle={styles.postDetailScroll}>
           <View style={styles.postHeaderRow}>
-            <View style={styles.authorAvatarPlaceholder} />
+            <TouchableOpacity
+              style={styles.authorAvatarPlaceholder}
+              onPress={() => post.authorId && navigation.navigate('UserProfile', { userId: post.authorId })}
+              disabled={!post.authorId}
+              accessibilityRole="button"
+            >
+              <Text style={styles.avatarInitials}>
+                {post.author.trim().split(/\s+/).map(n => n[0]).join('').slice(0, 2).toUpperCase()}
+              </Text>
+              {post.avatarUrl ? (
+                <AuthenticatedImage uri={post.avatarUrl} style={styles.postAuthorAvatarImage} resizeMode="cover" />
+              ) : null}
+            </TouchableOpacity>
             <View style={styles.postHeaderTextContainer}>
-              <Text style={styles.postAuthor}>{post.author}</Text>
-              <Text style={styles.postSubtitle}>{post.subtitle}</Text>
+              <TouchableOpacity
+                onPress={() => post.authorId && navigation.navigate('UserProfile', { userId: post.authorId })}
+                disabled={!post.authorId}
+              >
+                <Text style={styles.postAuthor}>{post.author}</Text>
+              </TouchableOpacity>
+              <View style={styles.postSubtitleRow}>
+                {post.authorQuote ? (
+                  <>
+                    <Text
+                      style={styles.postQuote}
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                    >
+                      {post.authorQuote}
+                    </Text>
+                    <Text style={styles.postSubtitle}> <Text style={styles.postSubtitleDot}>·</Text> </Text>
+                  </>
+                ) : null}
+                <Text style={styles.postSubtitle} numberOfLines={1}>
+                  {post.subtitle}
+                </Text>
+              </View>
             </View>
           </View>
 
-          {post.text ? <Text style={styles.postDetailText}>{post.text}</Text> : null}
+          {post.text ? <PostBackgroundText text={post.text} backgroundStyle={post.backgroundStyle} detail /> : null}
 
           {post.mediaUri && (post.mediaType === 'video' ? (
             <Video source={{ uri: post.mediaUri }} style={styles.postDetailImage} resizeMode={ResizeMode.COVER} useNativeControls />
@@ -666,7 +1334,7 @@ export function PostDetailModal({
 // ==========================================
 // 4. MAIN HOMESCREEN COMPONENT (DEFAULT EXPORT)
 // ==========================================
-export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScreen({ navigation }, ref) {
+export default forwardRef<HomeScreenRef, { navigation: any; route: any }>(function HomeScreen({ navigation, route }, ref) {
   const { user } = useAuth();
   const [posts, setPosts] = useState<Post[]>([]);
   const [postComments, setPostComments] = useState<{ [postId: string]: CommentItemData[] }>({});
@@ -674,7 +1342,19 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
 
   const [isCreateModalVisible, setIsCreateModalVisible] = useState(false);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
-  const [activeModal, setActiveModal] = useState<{ type: 'comments' | 'challenges'; postId: string } | null>(null);
+  const [documentViewerSource, setDocumentViewerSource] = useState<{
+    uri: string;
+    name?: string;
+    extension?: string;
+    download?: { resourceId: string; courseUnit: string };
+    } | null>(null);
+  const [documentViewerVisible, setDocumentViewerVisible] = useState(false);
+  const [activeModal, setActiveModal] = useState<{
+    type: 'comments' | 'challenges';
+    postId: string;
+    targetDiscussionId?: string;
+    parentDiscussionId?: string;
+  } | null>(null);
   const [selectedPostDetail, setSelectedPostDetail] = useState<Post | null>(null);
   const [highlightedPostId, setHighlightedPostId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -685,6 +1365,8 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
   // Live Event modal state for slider
   const [selectedEventItem, setSelectedEventItem] = useState<EventItem | null>(null);
   const [eventModalVisible, setEventModalVisible] = useState(false);
+  const [homeEvents, setHomeEvents] = useState<EventItem[]>([]);
+  const [homeEventsLoading, setHomeEventsLoading] = useState(true);
   
   // Post Options Action Sheet
   const [postActionSheetVisible, setPostActionSheetVisible] = useState(false);
@@ -697,17 +1379,25 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
   const [isUnitPickerVisible, setIsUnitPickerVisible] = useState(false);
   const [isChangingUnit, setIsChangingUnit] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeSearchQuery, setActiveSearchQuery] = useState('');
 
   const scrollViewRef = useRef<ScrollView>(null);
   const postsRequestId = useRef(0);
   const nextPostCursor = useRef<string | null>(null);
   const isLoadingMorePostsRef = useRef(false);
+  const processedDiscussionRouteRef = useRef<string | null>(null);
 
-  const loadPosts = useCallback(async (unit: string, clearBeforeLoad = false) => {
+  const loadPosts = useCallback(async (
+    unit: string,
+    clearBeforeLoad = false,
+    search = ''
+  ) => {
     const requestId = ++postsRequestId.current;
     if (clearBeforeLoad) {
       setPosts([]);
       nextPostCursor.current = null;
+      isLoadingMorePostsRef.current = false;
+      setIsLoadingMorePosts(false);
     }
     if (!unit) {
       setPosts([]);
@@ -720,7 +1410,7 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
     setIsLoadingPosts(true);
     setFeedError('');
     try {
-      const page = await fetchUnitPosts(unit);
+      const page = await fetchUnitPosts(unit, null, search);
       if (requestId !== postsRequestId.current) return;
       setPosts(page.posts.map(mapPostDto));
       nextPostCursor.current = page.nextCursor;
@@ -742,7 +1432,7 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
     isLoadingMorePostsRef.current = true;
     setIsLoadingMorePosts(true);
     try {
-      const page = await fetchUnitPosts(currentUnit, cursor);
+      const page = await fetchUnitPosts(currentUnit, cursor, activeSearchQuery);
       if (requestId !== postsRequestId.current) return;
       setPosts((previous) => {
         const seen = new Set(previous.map((post) => post.id));
@@ -758,7 +1448,7 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
       isLoadingMorePostsRef.current = false;
       setIsLoadingMorePosts(false);
     }
-  }, [currentUnit]);
+  }, [currentUnit, activeSearchQuery]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -770,16 +1460,16 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
         setAvailableUnits(units);
         setCourseShareCode(profile.shareCode);
         setCurrentUnit(activeUnit);
-        await loadPosts(activeUnit, true);
+        await loadPosts(activeUnit, true, activeSearchQuery);
       } else {
-        await loadPosts(currentUnit);
+        await loadPosts(currentUnit, true, activeSearchQuery);
       }
     } catch {
       setFeedError('Could not load your course units. Check your connection and try again.');
     } finally {
       setRefreshing(false);
     }
-  }, [currentUnit, loadPosts]);
+  }, [currentUnit, loadPosts, activeSearchQuery]);
 
   useEffect(() => {
     let isMounted = true;
@@ -804,6 +1494,121 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
     };
   }, [loadPosts]);
 
+  // Open a discussion notification only after the academic feed has initialized.
+  useEffect(() => {
+    const request = route?.params?.openDiscussion;
+    if (!request || isLoadingPosts || !user?.id) return;
+
+    const postId = typeof request.postId === 'string' ? request.postId : '';
+    const discussionId = typeof request.discussionId === 'string' ? request.discussionId : '';
+    const discussionKind = request.discussionKind;
+    const parentDiscussionId =
+      typeof request.parentDiscussionId === 'string'
+        ? request.parentDiscussionId
+        : undefined;
+
+    if (
+      !/^[a-f0-9]{24}$/i.test(postId) ||
+      !/^[a-f0-9]{24}$/i.test(discussionId) ||
+      (discussionKind !== 'comment' && discussionKind !== 'challenge') ||
+      (parentDiscussionId && !/^[a-f0-9]{24}$/i.test(parentDiscussionId))
+    ) {
+      navigation.setParams({ openDiscussion: undefined });
+      Alert.alert('Discussion unavailable', 'This notification link is invalid.');
+      return;
+    }
+
+    const processingKey = `${postId}:${discussionId}:${discussionKind}:${parentDiscussionId || ''}`;
+    if (processedDiscussionRouteRef.current === processingKey) return;
+
+    processedDiscussionRouteRef.current = processingKey;
+    navigation.setParams({ openDiscussion: undefined });
+
+    void (async () => {
+      try {
+        const postDto = await fetchPostById(postId);
+        const post = mapPostDto(postDto);
+
+        setPosts(previous => [
+          post,
+          ...previous.filter(item => item.id !== post.id),
+        ]);
+
+        setActiveModal({
+          type: discussionKind === 'challenge' ? 'challenges' : 'comments',
+          postId,
+          targetDiscussionId: discussionId,
+          ...(parentDiscussionId ? { parentDiscussionId } : {}),
+        });
+        processedDiscussionRouteRef.current = null;
+      } catch (error: any) {
+        processedDiscussionRouteRef.current = null;
+        Alert.alert(
+          'Discussion unavailable',
+          error?.response?.data?.message ||
+            'This post may have been removed, or you may no longer have access to it.'
+        );
+      }
+    })();
+  }, [route?.params?.openDiscussion, isLoadingPosts, user?.id, navigation]);
+
+  // Home carousel shows accessible upcoming and ongoing events only.
+  useEffect(() => {
+    let active = true;
+
+    const loadHomeEvents = async () => {
+      setHomeEventsLoading(true);
+
+      try {
+        const uniqueUnits = [...new Set(availableUnits.filter((unit) => unit.trim()))];
+
+        const [personalResults, unitResults] = await Promise.all([
+          Promise.allSettled([fetchEvents('personal')]),
+          Promise.allSettled(
+            uniqueUnits.map((unit) => fetchEvents('unit', unit))
+          ),
+        ]);
+
+        const uniqueEvents = new Map<string, EventDto>();
+
+        personalResults.forEach((result) => {
+          if (result.status !== 'fulfilled') return;
+          result.value.forEach((event) => uniqueEvents.set(event._id, event));
+        });
+
+        unitResults.forEach((result) => {
+          if (result.status !== 'fulfilled') return;
+          result.value.forEach((event) => uniqueEvents.set(event._id, event));
+        });
+
+        const visibleEvents = [...uniqueEvents.values()]
+          .filter((event) => event.status === 'active')
+          .map((event) =>
+            mapEventDtoToItem(
+              event,
+              event.scope === 'personal' && event.isOwner
+                ? 'personal'
+                : 'general'
+            )
+          )
+          .filter((event) => event.status === 'View' || event.status === 'Ongoing')
+          .sort((a, b) => (a.sortAt || 0) - (b.sortAt || 0));
+
+        if (active) setHomeEvents(visibleEvents);
+      } catch {
+        if (active) setHomeEvents([]);
+      } finally {
+        if (active) setHomeEventsLoading(false);
+      }
+    };
+
+    void loadHomeEvents();
+
+    return () => {
+      active = false;
+    };
+  }, [availableUnits]);
+
   const handleChangeUnit = async (unit: string) => {
     if (isChangingUnit || unit === currentUnit) {
       setIsUnitPickerVisible(false);
@@ -815,8 +1620,9 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
       setCurrentUnit(profile.activeUnit);
       setIsUnitPickerVisible(false);
       setSearchQuery('');
+      setActiveSearchQuery('');
       scrollViewRef.current?.scrollTo({ y: 0, animated: false });
-      await loadPosts(profile.activeUnit, true);
+      await loadPosts(profile.activeUnit, true, '');
     } catch {
       Alert.alert('Unable to change course', 'Please check your connection and try again.');
     } finally {
@@ -872,33 +1678,56 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
     };
   }, []);
 
-  const handleCreateOrUpdatePost = async (text: string, mediaUri?: string): Promise<void> => {
+  const handleCreateOrUpdatePost = async (
+    text: string,
+    mediaUri?: string,
+    backgroundStyle?: string,
+    documentUri?: string,
+    documentFileName?: string,
+    removeDocument = false
+  ): Promise<void> => {
     if (editingPost) {
       const updatedPost = await updateUnitPost(
         editingPost.id,
         editingPost.courseUnit,
         text,
         mediaUri,
-        Boolean(editingPost.mediaUri && !mediaUri)
+        Boolean(editingPost.mediaUri && !mediaUri),
+        backgroundStyle,
+        documentUri,
+        documentFileName,
+        removeDocument
       );
       setPosts((previous) => previous.map((post) => post.id === updatedPost.id ? {
         ...post,
         text: updatedPost.text,
+        backgroundStyle: updatedPost.backgroundStyle || undefined,
         mediaUri: updatedPost.mediaUri || undefined,
         mediaType: updatedPost.mediaType,
+        documentUri: updatedPost.documentUri || undefined,
+        documentFileName: updatedPost.documentFileName || undefined,
+        documentExtension: updatedPost.documentExtension || undefined,
         subtitle: formatPostTimestamp(updatedPost.updatedAt),
       } : post));
     } else {
-      const createdPost = await createUnitPost(currentUnit, text, mediaUri);
+      const createdPost = await createUnitPost(
+        currentUnit, text, mediaUri, backgroundStyle, documentUri, documentFileName
+      );
       const newPost: Post = {
         id: createdPost.id,
         authorId: createdPost.author.id,
         courseUnit: createdPost.courseUnit,
         author: createdPost.author.displayName || user?.displayName || 'You',
+        avatarUrl: createdPost.author.avatarUrl || '',
+        authorQuote: createdPost.author.quote || '',
         subtitle: formatPostTimestamp(createdPost.createdAt),
         text: createdPost.text,
+        backgroundStyle: createdPost.backgroundStyle || undefined,
         mediaUri: createdPost.mediaUri || undefined,
         mediaType: createdPost.mediaType,
+        documentUri: createdPost.documentUri || undefined,
+        documentFileName: createdPost.documentFileName || undefined,
+        documentExtension: createdPost.documentExtension || undefined,
         commentsCount: createdPost.commentsCount,
         challengesCount: createdPost.challengesCount,
       };
@@ -940,7 +1769,10 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
 
   const handleSearchSubmit = () => {
     Keyboard.dismiss();
-    Alert.alert("Search Results", `Displaying results for: "${searchQuery}"`);
+    const submittedSearch = searchQuery.trim();
+    setActiveSearchQuery(submittedSearch);
+    scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+    void loadPosts(currentUnit, true, submittedSearch);
   };
 
   return (
@@ -1036,7 +1868,7 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
           {/* Top Events Slider placed inside scrolling content */}
           <View style={styles.storiesContainer}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.storiesScroll}>
-              {initialEvents.map((event) => (
+              {homeEvents.map((event) => (
                 <TouchableOpacity
                   key={event.id}
                   activeOpacity={0.9}
@@ -1058,6 +1890,28 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
                   </View>
                 </TouchableOpacity>
               ))}
+
+              {!homeEventsLoading && homeEvents.length === 0 ? (
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  style={[styles.storyCard, { backgroundColor: '#2e7d32' }]}
+                  onPress={() => navigation.navigate('LiveEventsTab', { openCreateEvent: true })}
+                  accessibilityRole="button"
+                  accessibilityLabel="Create a new event"
+                >
+                  <View style={[styles.storyBgImage, { backgroundColor: '#2e7d32' }]} />
+                  <View style={styles.storyOverlayHalf}>
+                    <Ionicons name="add-circle-outline" size={30} color="#fff" />
+                    <Text style={styles.storyTextBanner}>New Event</Text>
+                  </View>
+                </TouchableOpacity>
+              ) : null}
+
+              {homeEventsLoading && homeEvents.length === 0 ? (
+                <View style={[styles.storyCard, { justifyContent: 'center', alignItems: 'center', backgroundColor: '#e8f5e9' }]}>
+                  <ActivityIndicator size="small" color={colors.primary} />
+                </View>
+              ) : null}
             </ScrollView>
           </View>
 
@@ -1080,8 +1934,16 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
           {!isLoadingPosts && !feedError && posts.length === 0 ? (
             <View style={styles.feedStatus}>
               <Ionicons name="chatbubbles-outline" size={34} color={colors.textSecondary} />
-              <Text style={styles.feedEmptyTitle}>No posts in {currentUnit} yet</Text>
-              <Text style={styles.feedStatusText}>Be the first to share something with this course unit.</Text>
+              <Text style={styles.feedEmptyTitle}>
+                {activeSearchQuery
+                  ? `No matching posts found`
+                  : `No posts in ${currentUnit} yet`}
+              </Text>
+              <Text style={styles.feedStatusText}>
+                {activeSearchQuery
+                  ? 'Try another search term.'
+                  : 'Be the first to share something with this course unit.'}
+              </Text>
             </View>
           ) : null}
 
@@ -1102,10 +1964,48 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
                 ]}
               >
                 <View style={styles.postHeaderRow}>
-                  <View style={styles.authorAvatarPlaceholder} />
+                  <TouchableOpacity
+                    style={styles.authorAvatarPlaceholder}
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      if (post.authorId) navigation.navigate('UserProfile', { userId: post.authorId });
+                    }}
+                    disabled={!post.authorId}
+                  >
+                    <Text style={styles.avatarInitials}>
+                      {post.author.trim().split(/\s+/).map(n => n[0]).join('').slice(0, 2).toUpperCase()}
+                    </Text>
+                    {post.avatarUrl ? (
+                      <AuthenticatedImage uri={post.avatarUrl} style={styles.postAuthorAvatarImage} resizeMode="cover" />
+                    ) : null}
+                  </TouchableOpacity>
                   <View style={styles.postHeaderTextContainer}>
-                    <Text style={styles.postAuthor}>{post.author}</Text>
-                    <Text style={styles.postSubtitle}>{post.subtitle}</Text>
+                    <TouchableOpacity
+                      onPress={(e) => {
+                        e.stopPropagation();
+                        if (post.authorId) navigation.navigate('UserProfile', { userId: post.authorId });
+                      }}
+                      disabled={!post.authorId}
+                    >
+                      <Text style={styles.postAuthor}>{post.author}</Text>
+                    </TouchableOpacity>
+                    <View style={styles.postSubtitleRow}>
+                {post.authorQuote ? (
+                  <>
+                    <Text
+                      style={styles.postQuote}
+                      numberOfLines={1}
+                      ellipsizeMode="tail"
+                    >
+                      {post.authorQuote}
+                    </Text>
+                    <Text style={styles.postSubtitle}> <Text style={styles.postSubtitleDot}>·</Text> </Text>
+                  </>
+                ) : null}
+                <Text style={styles.postSubtitle} numberOfLines={1}>
+                  {post.subtitle}
+                </Text>
+              </View>
                   </View>
                   {isCurrentUser && (
                     <TouchableOpacity
@@ -1121,7 +2021,45 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
                   )}
                 </View>
 
-                {post.text ? <Text style={styles.postText}>{post.text}</Text> : null}
+                {post.text ? (
+                  <PostBackgroundText
+                    text={post.text}
+                    backgroundStyle={post.backgroundStyle}
+                    hasDocument={Boolean(post.documentUri)}
+                    onOpenDocument={() => {
+                      if (!post.documentUri) return;
+                      setDocumentViewerSource({
+                        uri: post.documentUri,
+                        name: post.documentFileName,
+                        extension: post.documentExtension,
+                        download: {
+                          resourceId: `post-document:${post.id}`,
+                          courseUnit: currentUnit,
+                        },
+                      });
+                      setDocumentViewerVisible(true);
+                    }}
+                  />
+                ) : post.documentUri ? (
+                  <TouchableOpacity
+                    style={styles.openDocumentButtonStandalone}
+                    onPress={() => {
+                      setDocumentViewerSource({
+                        uri: post.documentUri!,
+                        name: post.documentFileName,
+                        extension: post.documentExtension,
+                        download: {
+                          resourceId: `post-document:${post.id}`,
+                          courseUnit: currentUnit,
+                        },
+                      });
+                      setDocumentViewerVisible(true);
+                    }}
+                  >
+                    <Ionicons name="document-text-outline" size={17} color="#fff" />
+                    <Text style={styles.openDocumentButtonText}>Open Document</Text>
+                  </TouchableOpacity>
+                ) : null}
                 
                 {post.mediaUri && (post.mediaType === 'video' ? (
                   <Video source={{ uri: post.mediaUri }} style={styles.postImage} resizeMode={ResizeMode.COVER} useNativeControls />
@@ -1139,8 +2077,8 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
                   >
                     <Ionicons name="chatbubble-outline" size={18} color="#2e7d32" />
                     <Text style={styles.footerActionLabel}>Comment</Text>
-                    {currentComments.length > 0 && (
-                      <Text style={styles.badgeText}>{currentComments.length}</Text>
+                    {post.commentsCount > 0 && (
+                      <Text style={styles.badgeText}>{post.commentsCount}</Text>
                     )}
                   </TouchableOpacity>
 
@@ -1164,8 +2102,8 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
                   >
                     <Ionicons name="help-circle-outline" size={18} color="#2e7d32" />
                     <Text style={styles.footerActionLabel}>Challenge</Text>
-                    {currentChallenges.length > 0 && (
-                      <Text style={styles.badgeText}>{currentChallenges.length}</Text>
+                    {post.challengesCount > 0 && (
+                      <Text style={styles.badgeText}>{post.challengesCount}</Text>
                     )}
                   </TouchableOpacity>
                 </View>
@@ -1198,8 +2136,20 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
                 setEditingPost(null);
               }}
               onSubmit={handleCreateOrUpdatePost}
+              onPreviewDocument={(uri, name, extension) => {
+                setDocumentViewerSource({
+                  uri,
+                  name,
+                  extension,
+                              });
+                setDocumentViewerVisible(true);
+              }}
               initialText={editingPost?.text || ''}
               initialMediaUri={editingPost?.mediaUri || ''}
+              initialBackgroundStyle={editingPost?.backgroundStyle || ''}
+              initialDocumentUri={editingPost?.documentUri || ''}
+              initialDocumentFileName={editingPost?.documentFileName || ''}
+              initialDocumentExtension={editingPost?.documentExtension || ''}
               isEditing={!!editingPost}
             />
           </View>
@@ -1210,20 +2160,42 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
             visible={true}
             onClose={() => setActiveModal(null)}
             title={activeModal.type === 'comments' ? 'Comments' : 'Challenges'}
+            postId={activeModal.postId}
+            kind={activeModal.type === 'comments' ? 'comment' : 'challenge'}
+            currentUserId={user?.id || ''}
+            navigation={navigation}
+            targetDiscussionId={activeModal.targetDiscussionId}
+            parentDiscussionId={activeModal.parentDiscussionId}
             initialData={activeModal.type === 'comments' ? postComments[activeModal.postId] : postChallenges[activeModal.postId]}
             onDataChange={(updated) => {
+              const postId = activeModal.postId;
               if (activeModal.type === 'comments') {
-                setPostComments(prev => ({ ...prev, [activeModal.postId]: updated }));
-                setPosts(prev => prev.map(p => p.id === activeModal.postId ? { ...p, commentsCount: updated.length } : p));
+                setPostComments(prev => ({ ...prev, [postId]: updated }));
               } else {
-                setPostChallenges(prev => ({ ...prev, [activeModal.postId]: updated }));
-                setPosts(prev => prev.map(p => p.id === activeModal.postId ? { ...p, challengesCount: updated.length } : p));
+                setPostChallenges(prev => ({ ...prev, [postId]: updated }));
+              }
+            }}
+            onCountChange={(delta) => {
+              const postId = activeModal.postId;
+              if (activeModal.type === 'comments') {
+                setPosts(prev => prev.map(p =>
+                  p.id === postId
+                    ? { ...p, commentsCount: Math.max(0, (p.commentsCount || 0) + delta) }
+                    : p
+                ));
+              } else {
+                setPosts(prev => prev.map(p =>
+                  p.id === postId
+                    ? { ...p, challengesCount: Math.max(0, (p.challengesCount || 0) + delta) }
+                    : p
+                ));
               }
             }}
           />
         )}
 
         <PostDetailModal
+          navigation={navigation}
           visible={!!selectedPostDetail}
           onClose={() => setSelectedPostDetail(null)}
           post={selectedPostDetail}
@@ -1248,6 +2220,51 @@ export default forwardRef<HomeScreenRef, { navigation: any }>(function HomeScree
               handleShare(selectedPostDetail.id, selectedPostDetail.author);
             }
           }}
+        />
+
+        <DocumentViewer
+          visible={documentViewerVisible}
+          sourceUri={documentViewerSource?.uri || ''}
+          fileName={documentViewerSource?.name}
+          extension={documentViewerSource?.extension}
+          onClose={() => {
+            setDocumentViewerVisible(false);
+            setDocumentViewerSource(null);
+          }}
+          onDownload={
+            documentViewerSource?.download && user?.id
+              ? async () => {
+                  if (!user?.id || !documentViewerSource?.download) return;
+
+                  const source = documentViewerSource;
+                  const download = source.download;
+                  if (!download) return;
+                  const extension = (source.extension || '').toLowerCase();
+                  const mimeType =
+                    extension === 'pdf'
+                      ? 'application/pdf'
+                      : extension === 'docx'
+                        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                        : 'text/plain';
+
+                  await savePostDocumentOffline(
+                    user.id,
+                    {
+                      resourceId: download.resourceId,
+                      title: source.name || 'Document',
+                      courseUnit: download.courseUnit,
+                      fileName: source.name || `document.${extension || 'pdf'}`,
+                      mimeType,
+                      fileSize: 0,
+                      type: 'document',
+                    },
+                    source.uri
+                  );
+
+                  return `${source.name || 'Document'} downloaded successfully`;
+                }
+              : undefined
+          }
         />
 
         <EventDetailModal
@@ -1404,6 +2421,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     justifyContent: 'center',
   },
+  storyOverlayHalf: {
+    position: 'absolute',
+    bottom: 0,
+    height: '50%',
+    width: '100%',
+    backgroundColor: 'rgba(0,0,0,0.48)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
   storyTextBanner: {
     color: '#fff',
     fontSize: 12,
@@ -1503,12 +2530,69 @@ const styles = StyleSheet.create({
     padding: 0,
     paddingBottom: 80,
   },
+  createPostScrollContent: {
+    flexGrow: 1,
+    paddingBottom: 0,
+  },
+  createPostTextContent: {
+    flex: 1,
+  },
   initialTextInput: {
-    height: 150,
+    flex: 1,
+    minHeight: 150,
     textAlignVertical: 'top',
     fontSize: 16,
     color: '#333',
+    padding: 14,
   },
+  composerTextPreview: {
+    flex: 1,
+    minHeight: 220,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: '#fff',
+  },
+  backgroundPaletteLabel: {
+    fontSize: 13,
+    color: '#555',
+    fontWeight: '600',
+    marginTop: 'auto',
+    marginBottom: 7,
+    paddingHorizontal: 4,
+  },
+  backgroundPaletteScroll: {
+    height: 50,
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  backgroundPalette: {
+    alignItems: 'center',
+    paddingHorizontal: 4,
+    paddingBottom: 8,
+    gap: 10,
+  },
+  backgroundSwatch: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: 'transparent',
+    padding: 2,
+  },
+  backgroundSwatchSelected: {
+    borderColor: '#129A51',
+  },
+  backgroundSwatchFill: {
+    flex: 1,
+    borderRadius: 14,
+  },
+  noBackgroundSwatch: {
+    backgroundColor: '#f1f1f1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
   previewContainer: {
     marginBottom: 16,
   },
@@ -1544,10 +2628,16 @@ const styles = StyleSheet.create({
   mediaPickerBar: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'flex-start',
+    gap: 28,
     padding: 16,
     borderTopWidth: 1,
     borderTopColor: '#c8e6c9',
     backgroundColor: '#e8f5e9',
+  },
+  mediaPickerOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   mediaPickerText: {
     marginLeft: 10,
@@ -1614,6 +2704,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginRight: 8,
     marginTop: 2,
+    overflow: 'hidden',
+  },
+  discussionAvatarImage: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
   },
   avatarInitials: {
     color: '#fff',
@@ -1661,6 +2760,29 @@ const styles = StyleSheet.create({
     padding: 8,
     borderRadius: 8,
     marginTop: 4,
+  },
+  replyAuthorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  replyAvatar: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#2e7d32',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 7,
+    overflow: 'hidden',
+  },
+  replyAvatarImage: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
   },
   replyAuthor: {
     fontSize: 11,
@@ -1796,6 +2918,15 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     backgroundColor: '#c8e6c9',
     marginRight: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  postAuthorAvatarImage: {
+    position: 'absolute',
+    width: '100%',
+    height: '100%',
+    borderRadius: 20,
   },
   postHeaderTextContainer: {
     flex: 1,
@@ -1805,22 +2936,135 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#1b5e20',
   },
+  postSubtitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+  },
+  postQuote: {
+    maxWidth: '75%',
+    flexShrink: 1,
+    fontSize: 13,
+    color: '#555',
+  },
   postSubtitle: {
     fontSize: 13,
     color: '#555',
+    flexShrink: 0,
+  },
+  postSubtitleDot: {
+    fontWeight: '900',
   },
   postOptionsBtn: {
     padding: 4,
   },
   postText: {
     fontSize: 15,
+    lineHeight: 24,
     color: '#333',
-    marginBottom: 12,
+    marginBottom: 16,
     paddingHorizontal: 16,
+    includeFontPadding: true,
+  },
+  postTextOverflow: {
+    fontSize: 16,
+    lineHeight: 25,
+    includeFontPadding: true,
+  },
+  postBackgroundPreview: {
+    height: 350,
+    marginBottom: 16,
+    paddingHorizontal: 24,
+    paddingVertical: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  postBackgroundWithDocument: {
+    paddingBottom: 76,
+  },
+  openDocumentButtonOnBackground: {
+    position: 'absolute',
+    bottom: 18,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: colors.primary,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+  },
+  postBackgroundDetail: {
+    height: 280,
+    marginBottom: 16,
+    marginHorizontal: 0,
+    paddingHorizontal: 24,
+    paddingVertical: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  composerDocumentPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingTop: 8,
+  },
+  composerDocumentName: {
+    flex: 1,
+    color: colors.primary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  documentToast: {
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+    color: colors.primary,
+    fontWeight: 'bold',
+    textAlign: 'center',
+  },
+  openDocumentButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+    gap: 7,
+    backgroundColor: colors.primary,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    marginTop: 12,
+  },
+  openDocumentButtonStandalone: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 7,
+    backgroundColor: colors.primary,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    marginHorizontal: 16,
+    marginBottom: 12,
+  },
+  openDocumentButtonText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  postBackgroundText: {
+    width: '100%',
+    textAlign: 'center',
+    fontWeight: '600',
+    includeFontPadding: true,
+    flexShrink: 1,
   },
   postImage: {
     width: '100%',
-    height: 340,
+    height: 425,
     marginBottom: 12,
     resizeMode: 'cover',
   },

@@ -5,7 +5,7 @@ import { decodePostCursor, encodePostCursor, matchOwnedCourseUnit, normalizeCour
 test('trims valid post input and course unit', () => {
   assert.deepEqual(validatePostInput({ courseUnit: ' BCS 214 ', text: ' Study group ' }, false), {
     valid: true,
-    value: { courseUnit: 'BCS 214', text: 'Study group' },
+    value: { courseUnit: 'BCS 214', text: 'Study group', backgroundStyle: '' },
   });
 });
 
@@ -13,7 +13,7 @@ test('allows a media-only post but rejects blank post without media', () => {
   assert.equal(validatePostInput({ courseUnit: 'BCS 214', text: '' }, false).valid, false);
   assert.deepEqual(validatePostInput({ courseUnit: 'BCS 214', text: '' }, true), {
     valid: true,
-    value: { courseUnit: 'BCS 214', text: '' },
+    value: { courseUnit: 'BCS 214', text: '', backgroundStyle: '' },
   });
 });
 

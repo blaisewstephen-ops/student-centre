@@ -6,23 +6,32 @@ import { NavigatorScreenParams } from '@react-navigation/native';
  * These are the five primary sections of the authenticated app.
  */
 export type TabParamList = {
-  HomeTab: undefined;
-  LibraryTab: undefined;
+  HomeTab: {
+    openDiscussion?: {
+      postId: string;
+      discussionId: string;
+      discussionKind: 'comment' | 'challenge';
+      parentDiscussionId?: string;
+    };
+  } | undefined;
+  LibraryTab: {
+    selectedUnit?: string;
+    openDownloadedResourceId?: string;
+  } | undefined;
   CommunityTab: undefined;
   MessagesTab: undefined;
-  LiveEventsTab: undefined;
+  LiveEventsTab: { openCreateOptions?: boolean; openEventId?: string } | undefined;
 };
 
 /**
  * Drawer Navigator
  *
- * The drawer currently hosts the bottom-tab navigator.
- *
- * Settings, Privacy, Support, and Donate are intentionally NOT included
- * here because those screens do not exist yet.
+ * The drawer hosts the bottom-tab navigator and available drawer screens.
  */
 export type DrawerParamList = {
   MainTabs: NavigatorScreenParams<TabParamList>;
+  Settings: { openAcademicCalendar?: boolean } | undefined;
+  SecurityPrivacy: undefined;
 };
 
 /**
@@ -35,9 +44,11 @@ export type RootStackParamList = {
   // Authentication
   Login: undefined;
   Register: undefined;
-  VerifyEmail: { email: string; notice?: string };
+  VerifyEmail: { email?: string; notice?: string } | undefined;
   ForgotPassword: { email?: string } | undefined;
-  ResetPassword: { token?: string } | undefined;
+  ResetPassword:
+    | { token?: string; oobCode?: string; mode?: string }
+    | undefined;
   Onboarding: undefined;
 
   // Authenticated application
@@ -45,12 +56,34 @@ export type RootStackParamList = {
 
   // Global authenticated screens
   ChatModal: {
-    conversationId: string;
+    conversationId?: string;
+    participantId?: string;
     conversationName: string;
   };
+  UserProfile: { userId: string };
   EditProfile: undefined;
   Profile: undefined;
   Notifications: undefined;
+  Election: {
+    electionId?: string;
+    notificationType?:
+      | 'election_registration'
+      | 'election_campaign'
+      | 'election_voting'
+      | 'election_result'
+      | 'election_lecturer'
+      | 'election_lecturer_reminder'
+      | 'election_admin_review'
+      | 'election_winner_congratulations'
+      | 'election_leader_announcement';
+  } | undefined;
+  Call: { callId: string };
+  EventConference: {
+    eventId: string;
+    eventTitle: string;
+    serverUrl: string;
+    token: string;
+  };
 };
 
 /**

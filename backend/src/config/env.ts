@@ -23,6 +23,7 @@ interface EnvConfig {
   FIREBASE_CLIENT_EMAIL?: string;
   FIREBASE_PRIVATE_KEY?: string;
   FIREBASE_SERVICE_ACCOUNT_BASE64?: string;
+  FIREBASE_WEB_API_KEY?: string;
 }
 
 function requireEnv(key: string): string {
@@ -63,4 +64,5 @@ export const env: EnvConfig = {
   FIREBASE_PRIVATE_KEY: process.env.FIREBASE_PRIVATE_KEY,
   FIREBASE_SERVICE_ACCOUNT_BASE64:
     process.env.FIREBASE_SERVICE_ACCOUNT_BASE64,
+  FIREBASE_WEB_API_KEY: process.env.FIREBASE_WEB_API_KEY,
 };

@@ -93,3 +93,147 @@ test('rejects empty, overlong, and duplicate units, including cross-list duplica
     false
   );
 });
+
+test('accepts and normalizes subject combinations for Education programmes', () => {
+  const result = validateAcademicProfileInput({
+    ...validProfile,
+    program: 'Bachelor of Education',
+    subjectCombinations: [' Mathematics / Physics ', 'English / Literature'],
+  });
+
+  assert.equal(result.valid, true);
+  if (result.valid) {
+    assert.deepEqual(result.value.subjectCombinations, [
+      'Mathematics / Physics',
+      'English / Literature',
+    ]);
+  }
+});
+
+test('rejects subject combinations for non-Education programmes', () => {
+  const result = validateAcademicProfileInput({
+    ...validProfile,
+    subjectCombinations: ['Mathematics / Physics'],
+  });
+
+  assert.equal(result.valid, false);
+});
+
+test('rejects invalid subject combinations', () => {
+  assert.equal(
+    validateAcademicProfileInput({
+      ...validProfile,
+      program: 'Bachelor of Education',
+      subjectCombinations: [' '],
+    }).valid,
+    false
+  );
+
+  assert.equal(
+    validateAcademicProfileInput({
+      ...validProfile,
+      program: 'Bachelor of Education',
+      subjectCombinations: Array(21).fill('Combination'),
+    }).valid,
+    false
+  );
+});
+
+test('accepts Education profiles without subject combinations', () => {
+  const result = validateAcademicProfileInput({
+    ...validProfile,
+    program: 'Bachelor of Education',
+  });
+
+  assert.equal(result.valid, true);
+});
+
+
+test('accepts valid course unit names and codes for existing units', () => {
+  const result = validateAcademicProfileInput({
+    ...validProfile,
+    unitDetails: [
+      {
+        category: 'mainUnits',
+        unit: 'BCS 214',
+        fullName: 'Data Structures and Algorithms',
+        code: 'BCS 214',
+      },
+      {
+        category: 'commonUnits',
+        unit: 'Communication Skills',
+        code: 'COM 101',
+      },
+      {
+        category: 'otherUnits',
+        unit: 'Elective Research',
+        fullName: 'Research Methods',
+      },
+    ],
+  });
+
+  assert.equal(result.valid, true);
+  if (result.valid) {
+    assert.deepEqual(result.value.unitDetails, [
+      {
+        category: 'mainUnits',
+        unit: 'BCS 214',
+        fullName: 'Data Structures and Algorithms',
+        code: 'BCS 214',
+      },
+      {
+        category: 'commonUnits',
+        unit: 'Communication Skills',
+        code: 'COM 101',
+      },
+      {
+        category: 'otherUnits',
+        unit: 'Elective Research',
+        fullName: 'Research Methods',
+      },
+    ]);
+  }
+});
+
+test('keeps legacy profiles valid when unit details are omitted', () => {
+  const result = validateAcademicProfileInput(validProfile);
+
+  assert.equal(result.valid, true);
+  if (result.valid) assert.equal(result.value.unitDetails, undefined);
+});
+
+test('rejects invalid course unit metadata', () => {
+  const invalidDetails = [
+    [{ category: 'unknown', unit: 'BCS 214', code: 'BCS 214' }],
+    [{ category: 'mainUnits', unit: 'Missing Unit', code: 'ABC 101' }],
+    [{ category: 'mainUnits', unit: 'BCS 214' }],
+    [{ category: 'mainUnits', unit: 'BCS 214', code: ' ' }],
+    [{ category: 'mainUnits', unit: 'BCS 214', fullName: ' ' }],
+    [{ category: 'mainUnits', unit: 'BCS 214', code: 'x'.repeat(41) }],
+    [{ category: 'mainUnits', unit: 'BCS 214', fullName: 'x'.repeat(121) }],
+    [
+      { category: 'mainUnits', unit: 'BCS 214', code: 'BCS 214' },
+      { category: 'mainUnits', unit: 'BCS 214', fullName: 'Data Structures' },
+    ],
+  ];
+
+  for (const unitDetails of invalidDetails) {
+    assert.equal(
+      validateAcademicProfileInput({ ...validProfile, unitDetails }).valid,
+      false
+    );
+  }
+});
+
+test('rejects more than sixty course unit detail records', () => {
+  const unitDetails = Array.from({ length: 61 }, (_, index) => ({
+    category: 'mainUnits',
+    unit: 'BCS 214',
+    code: `CODE ${index}`,
+  }));
+
+  assert.equal(
+    validateAcademicProfileInput({ ...validProfile, unitDetails }).valid,
+    false
+  );
+});

@@ -333,3 +333,65 @@ test('rejects a malformed username availability query', async () => {
     assert.equal(harness.statusCode, 400);
   }
 });
+
+test('resolves an email identifier to the account email', async () => {
+  const harness = createHarness();
+  let lookedUp = '';
+
+  await createFirebaseAuthController({
+    repository: createRepository({
+      findByEmail: async (email) => {
+        lookedUp = email;
+        return createUser({ email });
+      },
+    }),
+  }).resolveIdentifier(
+    { body: { identifier: ' Alice@Example.com ' } } as unknown as Request,
+    harness.res
+  );
+
+  assert.equal(lookedUp, 'alice@example.com');
+  assert.equal(harness.statusCode, 200);
+  assert.deepEqual(harness.body, { email: 'alice@example.com' });
+});
+
+test('resolves a username identifier without exposing profile data', async () => {
+  const harness = createHarness();
+
+  await createFirebaseAuthController({
+    repository: createRepository({
+      findByUsername: async (username) =>
+        username === 'alice' ? createUser() : null,
+    }),
+  }).resolveIdentifier(
+    { body: { identifier: ' Alice ' } } as unknown as Request,
+    harness.res
+  );
+
+  assert.equal(harness.statusCode, 200);
+  assert.deepEqual(harness.body, { email: 'alice@example.com' });
+});
+
+test('returns a uniform response for unknown identifiers', async () => {
+  const harness = createHarness();
+
+  await createFirebaseAuthController({ repository: createRepository() })
+    .resolveIdentifier(
+      { body: { identifier: 'nobody@example.com' } } as unknown as Request,
+      harness.res
+    );
+
+  assert.equal(harness.statusCode, 200);
+  assert.deepEqual(harness.body, { email: null });
+});
+
+test('rejects a missing or malformed identifier', async () => {
+  for (const body of [{}, { identifier: '   ' }, { identifier: 42 }]) {
+    const harness = createHarness();
+
+    await createFirebaseAuthController({ repository: createRepository() })
+      .resolveIdentifier({ body } as unknown as Request, harness.res);
+
+    assert.equal(harness.statusCode, 400);
+  }
+});

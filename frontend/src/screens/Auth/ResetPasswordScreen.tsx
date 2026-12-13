@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { completePasswordReset } from '../../services/auth.service';
+import { completeFirebasePasswordReset } from '../../services/firebase-auth.service';
 import { useAuth } from '../../context/AuthContext';
 import { RootStackParamList } from '../../navigation/types';
 import { colors } from '../../theme/colors';
@@ -19,15 +20,23 @@ import { colors } from '../../theme/colors';
 type Props = NativeStackScreenProps<RootStackParamList, 'ResetPassword'>;
 
 export default function ResetPasswordScreen({ route, navigation }: Props) {
-  const { logout } = useAuth();
+  const { logout, authProvider } = useAuth();
+  const isFirebase = authProvider === 'firebase';
   const token = route.params?.token || '';
+  const oobCode = route.params?.oobCode || '';
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
   async function handleReset() {
-    if (!token) {
+    if (isFirebase && !oobCode) {
+      setErrorMessage(
+        'Open the reset link from your email to choose a new password.'
+      );
+      return;
+    }
+    if (!isFirebase && !token) {
       setErrorMessage('This reset link is missing its token. Request a new link from sign in.');
       return;
     }
@@ -43,12 +52,23 @@ export default function ResetPasswordScreen({ route, navigation }: Props) {
     setErrorMessage('');
     setIsSubmitting(true);
     try {
-      await completePasswordReset(token, password);
+      if (isFirebase) {
+        await completeFirebasePasswordReset(oobCode, password);
+      } else {
+        await completePasswordReset(token, password);
+      }
       await logout().catch(() => undefined);
       Alert.alert('Password updated', 'Sign in with your new password.');
     } catch (error: unknown) {
-      const apiError = error as { response?: { data?: { message?: string } } };
-      setErrorMessage(apiError.response?.data?.message || 'The reset link may have expired. Request a new one and try again.');
+      const apiError = error as {
+        message?: string;
+        response?: { data?: { message?: string } };
+      };
+      setErrorMessage(
+        apiError.response?.data?.message ||
+          apiError.message ||
+          'The reset link may have expired. Request a new one and try again.'
+      );
     } finally {
       setIsSubmitting(false);
       setPassword('');

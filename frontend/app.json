@@ -38,6 +38,16 @@
               "scheme": "https",
               "host": "studentscentre.app",
               "pathPrefix": "/posts"
+            },
+            {
+              "scheme": "https",
+              "host": "studentscentre.app",
+              "pathPrefix": "/verify-email"
+            },
+            {
+              "scheme": "https",
+              "host": "studentscentre.app",
+              "pathPrefix": "/reset-password"
             }
           ],
           "category": [
@@ -45,7 +55,8 @@
             "DEFAULT"
           ]
         }
-      ]
+      ],
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -56,7 +67,38 @@
       }
     },
     "plugins": [
-      "expo-font"
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "messages",
+          "color": "#129A51",
+          "icon": "./assets/notification-icon.png"
+        }
+      ],
+      "@config-plugins/react-native-blob-util",
+      "@config-plugins/react-native-pdf",
+      "@react-native-community/datetimepicker",
+      [
+        "@livekit/react-native-expo-plugin",
+        {
+          "android": {
+            "audioType": "communication",
+            "enableScreenShareService": false
+          },
+          "ios": {
+            "enableMultitaskingCameraAccess": false
+          }
+        }
+      ],
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Allow Student Centre to use your camera during voice and video calls.",
+          "microphonePermission": "Allow Student Centre to use your microphone during voice and video calls."
+        }
+      ],
+      "@react-native-google-signin/google-signin"
     ]
   }
 }

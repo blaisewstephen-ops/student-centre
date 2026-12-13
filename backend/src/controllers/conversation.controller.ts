@@ -3,6 +3,7 @@
 import { Request, Response } from 'express';
 import { Types } from 'mongoose';
 import { Conversation } from '../models/Conversation';
+import { Message } from '../models/Message';
 import { User } from '../models/User';
 
 
@@ -137,6 +138,10 @@ export async function getMyConversations(req: Request, res: Response) {
   try {
     const currentUserId = req.user?.userId;
 
+    if (!currentUserId) {
+      return res.status(401).json({ message: 'Authentication required' });
+    }
+
     const conversations = await Conversation.find({
       participants: currentUserId,
     })
@@ -144,7 +149,20 @@ export async function getMyConversations(req: Request, res: Response) {
       .populate('lastMessage')
       .sort({ lastMessageAt: -1, updatedAt: -1 });
 
-    return res.status(200).json({ conversations });
+    const conversationsWithUnread = await Promise.all(
+      conversations.map(async (conversation) => {
+        const unreadCount = await Message.countDocuments({
+          conversation: conversation._id,
+          sender: { $ne: currentUserId },
+          readBy: { $ne: currentUserId },
+          isDeleted: false,
+        });
+
+        return { ...conversation.toObject(), unreadCount };
+      })
+    );
+
+    return res.status(200).json({ conversations: conversationsWithUnread });
   } catch (error) {
     console.error('[Conversation] GetMyConversations error:', error);
     return res.status(500).json({ message: 'Failed to fetch conversations' });

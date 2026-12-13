@@ -1,585 +1,400 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View,
-  Text,
-  Image,
-  TouchableOpacity,
-  StyleSheet,
-  ScrollView,
-  SafeAreaView,
-  StatusBar,
+  ActivityIndicator,
   Alert,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
+import { RootStackParamList } from '../navigation/types';
 import { colors } from '../theme/colors';
+import { useAuth } from '../context/AuthContext';
+import AuthenticatedImage from '../components/common/AuthenticatedImage';
+import {
+  fetchVisitorProfile,
+  fetchMyPeers,
+  fetchMyPeerRequests,
+  requestPeer,
+  cancelPeerRequest,
+  VisitorProfile,
+} from '../services/user.service';
+import { createConversation } from '../services/conversation.service';
 
-export interface PeerProfileData {
-  id: string;
-  displayName: string;
-  institution: string;
-  course: string;
-  levelOfStudy: string;
-  avatarUrl: string;
-  bannerUrl: string;
-  isPeerRequested?: boolean;
-  about: {
-    fieldOfStudy: string;
-    academicYear: string;
-    projects: Array<{ title: string; description: string; status: string }>;
-    achievements: string[];
-  };
-  preferences: {
-    favoriteBooks: string[];
-    associations: string[];
-    techInterests: string[];
-  };
-  posts: Array<{
-    id: string;
-    time: string;
-    quote?: string;
-    contentImage: string;
-  }>;
-}
+type Props = NativeStackScreenProps<RootStackParamList, 'UserProfile'>;
 
-interface UserProfileScreenProps {
-  route?: {
-    params?: {
-      profile?: PeerProfileData;
+export default function UserProfileScreen({ route, navigation }: Props) {
+  const { user } = useAuth();
+  const { userId } = route.params;
+
+  const [profile, setProfile] = useState<VisitorProfile | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRetrying, setIsRetrying] = useState(false);
+  const [isPeer, setIsPeer] = useState(false);
+  const [isPending, setIsPending] = useState(false);
+  const [peerActionLoading, setPeerActionLoading] = useState(false);
+  const [messageLoading, setMessageLoading] = useState(false);
+
+  const isOwnProfile = Boolean(user?.id && user.id === userId);
+
+  const loadProfile = useCallback(async () => {
+    try {
+      const result = await fetchVisitorProfile(userId);
+      setProfile(result);
+
+      if (!isOwnProfile) {
+        try {
+          const [peers, requests] = await Promise.all([
+            fetchMyPeers(),
+            fetchMyPeerRequests(),
+          ]);
+          setIsPeer(peers.some((item) => item.id === userId));
+          setIsPending(requests.includes(userId));
+        } catch (peerError) {
+          console.warn('[VisitorProfile] Peer status unavailable:', peerError);
+          setIsPeer(false);
+          setIsPending(false);
+        }
+      }
+    } catch (error) {
+      console.warn('[VisitorProfile] Loading failed:', error);
+      throw error;
+    }
+  }, [userId, isOwnProfile]);
+
+  useEffect(() => {
+    let active = true;
+
+    const run = async () => {
+      setIsLoading(true);
+      try {
+        await loadProfile();
+      } catch {
+        if (active) {
+          Alert.alert(
+            'Profile unavailable',
+            'This student profile could not be loaded. Check your connection and try again.'
+          );
+        }
+      } finally {
+        if (active) setIsLoading(false);
+      }
     };
+
+    void run();
+    return () => {
+      active = false;
+    };
+  }, [loadProfile]);
+
+  const retry = async () => {
+    setIsRetrying(true);
+    try {
+      await loadProfile();
+    } catch {
+      Alert.alert('Unable to load profile', 'Please try again.');
+    } finally {
+      setIsRetrying(false);
+    }
   };
-  navigation?: any;
-}
 
-const DEFAULT_PEER: PeerProfileData = {
-  id: 'peer_1',
-  displayName: 'Chris Namusasi',
-  institution: 'Turkana University',
-  course: 'Software Engineering',
-  levelOfStudy: 'Undergraduate',
-  avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300',
-  bannerUrl: 'https://images.unsplash.com/photo-1497633762265-9d179a990aa6?w=800',
-  isPeerRequested: false,
-  about: {
-    fieldOfStudy: 'Software Engineering & Cloud Computing',
-    academicYear: 'Year 3 (Semester 2)',
-    projects: [
-      {
-        title: 'Campus Mobile Hub',
-        description: 'React Native app for peer collaboration and event management.',
-        status: 'In Progress',
-      },
-      {
-        title: 'Smart Library Portal',
-        description: 'Automated book reservation system using Node.js.',
-        status: 'Completed',
-      },
-    ],
-    achievements: [
-      '1st Place - University Hackathon 2025',
-      'Dean’s List for Academic Excellence (2024)',
-      'Lead Developer at Tech Student Club',
-    ],
-  },
-  preferences: {
-    favoriteBooks: [
-      'Clean Code by Robert C. Martin',
-      'Designing Data-Intensive Applications',
-      'The Pragmatic Programmer',
-    ],
-    associations: [
-      'IEEE Student Branch Member',
-      'Turkana Devs Community',
-      'Campus Open Source Collective',
-    ],
-    techInterests: ['React Native', 'TypeScript', 'GraphQL', 'DevOps & Docker'],
-  },
-  posts: [
-    {
-      id: 'p1',
-      time: 'Explore your future',
-      contentImage: 'https://images.unsplash.com/photo-1498050108023-c5249f4df085?w=700',
-    },
-    {
-      id: 'p2',
-      time: 'Building modern interfaces',
-      contentImage: 'https://images.unsplash.com/photo-1522071820081-009f0129c71c?w=700',
-    },
-  ],
-};
+  const handlePeerAction = async () => {
+    if (peerActionLoading || isPeer) return;
 
-export default function UserProfileScreen({ route, navigation }: UserProfileScreenProps) {
-  const profile: PeerProfileData = route?.params?.profile || DEFAULT_PEER;
+    setPeerActionLoading(true);
+    try {
+      if (isPending) {
+        await cancelPeerRequest(userId);
+        setIsPending(false);
+      } else {
+        await requestPeer(userId);
+        setIsPending(true);
+      }
+    } catch (error) {
+      console.warn('[VisitorProfile] Peer action failed:', error);
+      Alert.alert('Request not completed', 'Please check your connection and try again.');
+    } finally {
+      setPeerActionLoading(false);
+    }
+  };
 
-  // Tabs: 'Posts' | 'About' | 'Preferences'
-  const [activeTab, setActiveTab] = useState<'Posts' | 'About' | 'Preferences'>('Posts');
-  const [isRequested, setIsRequested] = useState(profile.isPeerRequested || false);
+  const handleMessage = async () => {
+    if (!profile || messageLoading || isOwnProfile) return;
 
-  const handlePeerRequest = () => {
-    setIsRequested((prev) => !prev);
-    Alert.alert(
-      isRequested ? 'Request Cancelled' : 'Peer Request Sent',
-      isRequested
-        ? `Cancelled peer request to ${profile.displayName}`
-        : `Peer request sent to ${profile.displayName}`
+    setMessageLoading(true);
+    try {
+      const conversation = await createConversation(profile.id);
+      navigation.navigate('ChatModal', {
+        conversationId: conversation.id,
+        conversationName: profile.displayName,
+      });
+    } catch (error) {
+      console.warn('[VisitorProfile] Could not open conversation:', error);
+      Alert.alert('Unable to open chat', 'Please try again.');
+    } finally {
+      setMessageLoading(false);
+    }
+  };
+
+  const firstName = profile?.displayName.trim().split(/\s+/)[0] || 'Student';
+  const academic = profile?.academicProfile;
+  const preferences = profile?.preferences;
+
+  const renderValues = (values?: string[]) => {
+    if (!values?.length) {
+      return <Text style={styles.emptyValue}>Not shared</Text>;
+    }
+
+    return (
+      <View style={styles.chipContainer}>
+        {values.map((value, index) => (
+          <View key={`${value}-${index}`} style={styles.chip}>
+            <Text style={styles.chipText}>{value}</Text>
+          </View>
+        ))}
+      </View>
     );
   };
 
-  const handleMessagePress = () => {
-    Alert.alert('Message', `Starting conversation with ${profile.displayName}`);
-  };
+  if (isLoading) {
+    return (
+      <View style={styles.centered}>
+        <ActivityIndicator size="large" color={colors.primary} />
+        <Text style={styles.loadingText}>Loading student profile...</Text>
+      </View>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <View style={styles.centered}>
+        <Ionicons name="person-circle-outline" size={54} color={colors.textSecondary} />
+        <Text style={styles.errorTitle}>Profile unavailable</Text>
+        <Text style={styles.loadingText}>The profile could not be retrieved.</Text>
+        <TouchableOpacity style={styles.retryButton} onPress={retry} disabled={isRetrying}>
+          {isRetrying
+            ? <ActivityIndicator color={colors.white} />
+            : <Text style={styles.primaryButtonText}>Try again</Text>}
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" backgroundColor={colors.background} />
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <View style={styles.hero}>
+        {profile.coverImageUrl ? (
+          <AuthenticatedImage
+            uri={profile.coverImageUrl}
+            style={styles.cover}
+            resizeMode="cover"
+            accessibilityLabel={`${profile.displayName}'s cover image`}
+          />
+        ) : (
+          <View style={[styles.cover, styles.coverPlaceholder]}>
+            <Ionicons name="school-outline" size={34} color={colors.primaryDark} />
+          </View>
+        )}
 
-      {/* Top Header Navigation */}
-      <View style={styles.topNavHeader}>
-        <TouchableOpacity style={styles.backButton} onPress={() => navigation?.goBack()}>
-          <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={styles.topNavTitle}>{profile.displayName}</Text>
+        <View style={styles.identity}>
+          <View style={styles.avatarFrame}>
+            {profile.avatarUrl ? (
+              <AuthenticatedImage
+                uri={profile.avatarUrl}
+                style={styles.avatar}
+                resizeMode="cover"
+                accessibilityLabel={`${profile.displayName}'s profile photo`}
+              />
+            ) : (
+              <View style={[styles.avatar, styles.avatarPlaceholder]}>
+                <Text style={styles.initial}>{profile.displayName.charAt(0).toUpperCase()}</Text>
+              </View>
+            )}
+          </View>
+          <Text style={styles.name}>{profile.displayName}</Text>
+          <Text style={styles.institution}>
+            {academic?.institution || 'Institution not shared'}
+          </Text>
+        </View>
       </View>
 
-      <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer}>
-        {/* Banner Image */}
-        <View style={styles.bannerContainer}>
-          <Image source={{ uri: profile.bannerUrl }} style={styles.bannerImage} />
-        </View>
-
-        {/* Profile Details & Action Buttons Section */}
-        <View style={styles.profileHeaderSection}>
-          <View style={styles.avatarContainer}>
-            <Image source={{ uri: profile.avatarUrl }} style={styles.avatarImage} />
-          </View>
-
-          <View style={styles.userDetails}>
-            <Text style={styles.displayName}>{profile.displayName}</Text>
-            <Text style={styles.institution}>{profile.institution}</Text>
-            <Text style={styles.courseLevel}>
-              {profile.course}, {profile.levelOfStudy}
-            </Text>
-          </View>
-
-          {/* Peer Request & Message Actions */}
-          <View style={styles.actionButtonsRow}>
-            <TouchableOpacity
-              style={[styles.actionButton, isRequested && styles.actionButtonActive]}
-              onPress={handlePeerRequest}
-            >
-              <Text style={styles.actionButtonText}>
-                {isRequested ? 'Pending Request' : 'Request Peer'}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.actionButton} onPress={handleMessagePress}>
-              <Text style={styles.actionButtonText}>Message</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Dynamic Profile Navigation Tabs */}
-        <View style={styles.tabsHeaderBar}>
-          <TouchableOpacity onPress={() => setActiveTab('Posts')} style={styles.tabItem}>
-            <Text style={[styles.tabTitle, activeTab === 'Posts' && styles.activeTabTitle]}>
-              Posts
-            </Text>
-            {activeTab === 'Posts' && <View style={styles.activeTabIndicator} />}
+      {!isOwnProfile && (
+        <View style={styles.actions}>
+          <TouchableOpacity
+            style={[styles.actionButton, isPeer && styles.secondaryButton]}
+            onPress={handlePeerAction}
+            disabled={peerActionLoading || isPeer}
+          >
+            {peerActionLoading
+              ? <ActivityIndicator color={isPeer ? colors.primary : colors.white} />
+              : <Text style={[styles.primaryButtonText, isPeer && styles.secondaryButtonText]}>
+                  {isPeer ? 'Already a peer' : isPending ? 'Cancel request' : 'Request peer'}
+                </Text>}
           </TouchableOpacity>
-
-          <TouchableOpacity onPress={() => setActiveTab('About')} style={styles.tabItem}>
-            <Text style={[styles.tabTitle, activeTab === 'About' && styles.activeTabTitle]}>
-              About {profile.displayName.split(' ')[0]}
-            </Text>
-            {activeTab === 'About' && <View style={styles.activeTabIndicator} />}
-          </TouchableOpacity>
-
-          <TouchableOpacity onPress={() => setActiveTab('Preferences')} style={styles.tabItem}>
-            <Text style={[styles.tabTitle, activeTab === 'Preferences' && styles.activeTabTitle]}>
-              Preferences
-            </Text>
-            {activeTab === 'Preferences' && <View style={styles.activeTabIndicator} />}
+          <TouchableOpacity
+            style={[styles.actionButton, styles.messageButton]}
+            onPress={handleMessage}
+            disabled={messageLoading}
+          >
+            {messageLoading
+              ? <ActivityIndicator color={colors.white} />
+              : <Text style={styles.primaryButtonText}>Message</Text>}
           </TouchableOpacity>
         </View>
+      )}
 
-        {/* Tab 1: Posts Tab Content */}
-        {activeTab === 'Posts' && (
-          <View style={styles.fullWidthTabArea}>
-            {profile.posts.map((post) => (
-              <View key={post.id} style={styles.fullWidthPostCard}>
-                <View style={styles.postCardHeader}>
-                  <Image source={{ uri: profile.avatarUrl }} style={styles.postAvatar} />
-                  <View style={styles.postHeaderTexts}>
-                    <Text style={styles.postAuthorName}>{profile.displayName}</Text>
-                    <Text style={styles.postTimeText}>{post.time}</Text>
-                  </View>
-                </View>
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>About {firstName}</Text>
+        {profile.bio ? <Text style={styles.bio}>{profile.bio}</Text> : null}
+        {profile.quote ? <Text style={styles.quote}>“{profile.quote}”</Text> : null}
 
-                {/* Full Width Image Container */}
-                <Image
-                  source={{ uri: post.contentImage }}
-                  style={styles.fullWidthPostImage}
-                  resizeMode="cover"
-                />
-              </View>
-            ))}
+        <InfoRow label="Country" value={academic?.country} />
+        <InfoRow label="Programme" value={academic?.program} />
+        <InfoRow label="Institution" value={academic?.institution} />
+        <InfoRow label="Level of study" value={academic?.levelOfStudy} />
+        <InfoRow label="Year of study" value={academic?.yearOfStudy} />
+
+        {academic?.program && /\beducation(al)?\b/i.test(academic.program) && (
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Subject combination</Text>
+            {renderValues(academic.subjectCombinations)}
           </View>
         )}
 
-        {/* Tab 2: About Tab Content */}
-        {activeTab === 'About' && (
-          <View style={styles.paddedTabArea}>
-            {/* Field of Study & Academic Year */}
-            <View style={styles.infoCard}>
-              <Text style={styles.cardHeaderTitle}>Academic Information</Text>
-
-              <View style={styles.infoRow}>
-                <Ionicons name="book-outline" size={18} color={colors.primary} />
-                <View style={styles.infoRowText}>
-                  <Text style={styles.infoLabel}>Field of Study</Text>
-                  <Text style={styles.infoValue}>{profile.about.fieldOfStudy}</Text>
-                </View>
-              </View>
-
-              <View style={styles.infoRow}>
-                <Ionicons name="school-outline" size={18} color={colors.primary} />
-                <View style={styles.infoRowText}>
-                  <Text style={styles.infoLabel}>Academic Year</Text>
-                  <Text style={styles.infoValue}>{profile.about.academicYear}</Text>
-                </View>
-              </View>
-            </View>
-
-            {/* Projects */}
-            <View style={styles.infoCard}>
-              <Text style={styles.cardHeaderTitle}>Projects</Text>
-              {profile.about.projects.map((proj, idx) => (
-                <View key={idx} style={styles.projectItem}>
-                  <View style={styles.projectTitleRow}>
-                    <Text style={styles.projectTitle}>{proj.title}</Text>
-                    <View style={styles.statusBadge}>
-                      <Text style={styles.statusBadgeText}>{proj.status}</Text>
-                    </View>
-                  </View>
-                  <Text style={styles.projectDescription}>{proj.description}</Text>
-                </View>
-              ))}
-            </View>
-
-            {/* Achievements */}
-            <View style={styles.infoCard}>
-              <Text style={styles.cardHeaderTitle}>Achievements & Honors</Text>
-              {profile.about.achievements.map((item, idx) => (
-                <View key={idx} style={styles.bulletRow}>
-                  <Ionicons name="trophy-outline" size={16} color={colors.primary} />
-                  <Text style={styles.bulletText}>{item}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
+        {!academic && (
+          <Text style={styles.emptyValue}>Academic details have not been shared.</Text>
         )}
+      </View>
 
-        {/* Tab 3: Preferences Tab Content */}
-        {activeTab === 'Preferences' && (
-          <View style={styles.paddedTabArea}>
-            {/* Favorite Reading / Books */}
-            <View style={styles.infoCard}>
-              <Text style={styles.cardHeaderTitle}>Preferred Reading</Text>
-              {profile.preferences.favoriteBooks.map((book, idx) => (
-                <View key={idx} style={styles.bulletRow}>
-                  <Ionicons name="bookmarks-outline" size={16} color={colors.primary} />
-                  <Text style={styles.bulletText}>{book}</Text>
-                </View>
-              ))}
-            </View>
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Preferences</Text>
 
-            {/* Tech Stack & Interests */}
-            <View style={styles.infoCard}>
-              <Text style={styles.cardHeaderTitle}>Tech Stack & Interests</Text>
-              <View style={styles.chipContainer}>
-                {profile.preferences.techInterests.map((interest, idx) => (
-                  <View key={idx} style={styles.chip}>
-                    <Text style={styles.chipText}>{interest}</Text>
-                  </View>
-                ))}
-              </View>
-            </View>
+        <Text style={styles.preferenceTitle}>Favourite books</Text>
+        {renderValues(preferences?.favoriteBooks)}
 
-            {/* Associations & Communities */}
-            <View style={styles.infoCard}>
-              <Text style={styles.cardHeaderTitle}>Associations & Clubs</Text>
-              {profile.preferences.associations.map((assoc, idx) => (
-                <View key={idx} style={styles.bulletRow}>
-                  <Ionicons name="people-outline" size={16} color={colors.primary} />
-                  <Text style={styles.bulletText}>{assoc}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
-        )}
-      </ScrollView>
-    </SafeAreaView>
+        <Text style={styles.preferenceTitle}>Academic associations</Text>
+        {renderValues(preferences?.academicAssociations)}
+
+        <Text style={styles.preferenceTitle}>Technology interests</Text>
+        {renderValues(preferences?.technologyInterests)}
+      </View>
+    </ScrollView>
+  );
+}
+
+function InfoRow({ label, value }: { label: string; value?: string | null }) {
+  return (
+    <View style={styles.infoRow}>
+      <Text style={styles.infoLabel}>{label}</Text>
+      <Text style={styles.infoValue}>{value?.trim() || 'Not shared'}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
+  screen: { flex: 1, backgroundColor: colors.background },
+  content: { paddingBottom: 32 },
+  centered: {
     flex: 1,
-    backgroundColor: colors.background,
-  },
-  topNavHeader: {
-    flexDirection: 'row',
+    minHeight: 300,
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    justifyContent: 'center',
+    padding: 24,
     backgroundColor: colors.background,
   },
-  backButton: {
-    marginRight: 16,
-    padding: 4,
-  },
-  topNavTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.textPrimary,
-  },
-  container: {
-    flex: 1,
-  },
-  contentContainer: {
-    paddingBottom: 30,
-  },
-  bannerContainer: {
-    width: '100%',
-    height: 180,
-    backgroundColor: colors.surfaceLight,
-  },
-  bannerImage: {
-    width: '100%',
-    height: '100%',
-  },
-  profileHeaderSection: {
-    paddingHorizontal: 16,
-    marginBottom: 16,
-  },
-  avatarContainer: {
-    marginTop: -40,
-    marginBottom: 8,
-  },
-  avatarImage: {
-    width: 88,
-    height: 88,
-    borderRadius: 44,
-    borderWidth: 3,
-    borderColor: colors.surface,
+  loadingText: { color: colors.textSecondary, marginTop: 10, textAlign: 'center' },
+  errorTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: '700', marginTop: 12 },
+  retryButton: {
     backgroundColor: colors.primary,
+    borderRadius: 10,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    marginTop: 18,
   },
-  userDetails: {
-    marginTop: 2,
-    marginBottom: 14,
+  hero: { backgroundColor: colors.surface, paddingBottom: 18 },
+  cover: { width: '100%', height: 155 },
+  coverPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
   },
-  displayName: {
+  identity: { alignItems: 'center', paddingHorizontal: 18 },
+  avatarFrame: {
+    width: 108,
+    height: 108,
+    borderRadius: 54,
+    padding: 4,
+    backgroundColor: colors.surfaceLight,
+    marginTop: -54,
+  },
+  avatar: { width: 100, height: 100, borderRadius: 50 },
+  avatarPlaceholder: {
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  initial: { color: colors.white, fontSize: 38, fontWeight: '700' },
+  name: {
     color: colors.textPrimary,
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '700',
+    marginTop: 10,
+    textAlign: 'center',
   },
-  institution: {
-    color: colors.textSecondary,
-    fontSize: 14,
-    fontWeight: '600',
-    marginTop: 2,
-  },
-  courseLevel: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    marginTop: 2,
-  },
-  actionButtonsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
+  institution: { color: colors.textSecondary, fontSize: 14, marginTop: 4, textAlign: 'center' },
+  actions: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, paddingTop: 16 },
   actionButton: {
     flex: 1,
+    minHeight: 43,
+    borderRadius: 9,
     backgroundColor: colors.primary,
-    paddingVertical: 10,
-    borderRadius: 8,
     alignItems: 'center',
-    marginRight: 8,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
   },
-  actionButtonActive: {
+  messageButton: { backgroundColor: colors.primaryDark },
+  secondaryButton: {
     backgroundColor: colors.surfaceLight,
     borderWidth: 1,
     borderColor: colors.primary,
   },
-  actionButtonText: {
-    color: colors.white,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  tabsHeaderBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    marginBottom: 16,
-  },
-  tabItem: {
-    paddingVertical: 12,
-    alignItems: 'center',
-    position: 'relative',
-  },
-  tabTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
-  activeTabTitle: {
-    color: colors.primary,
-    fontWeight: '700',
-  },
-  activeTabIndicator: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 2,
-    backgroundColor: colors.primary,
-  },
-  /* Full Width Tab Content (Posts) */
-  fullWidthTabArea: {
-    width: '100%',
-  },
-  fullWidthPostCard: {
-    width: '100%',
-    backgroundColor: colors.surface,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: colors.border,
-    marginBottom: 16,
-  },
-  postCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 12,
-  },
-  postAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    marginRight: 10,
-  },
-  postHeaderTexts: {
-    flex: 1,
-  },
-  postAuthorName: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.textPrimary,
-  },
-  postTimeText: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    marginTop: 1,
-  },
-  fullWidthPostImage: {
-    width: '100%',
-    height: 280,
+  primaryButtonText: { color: colors.white, fontWeight: '700', fontSize: 14 },
+  secondaryButtonText: { color: colors.primary, fontWeight: '700' },
+  section: {
+    marginHorizontal: 16,
+    marginTop: 18,
+    padding: 16,
+    borderRadius: 14,
     backgroundColor: colors.surfaceLight,
   },
-  /* Padded Tab Content (About & Preferences) */
-  paddedTabArea: {
-    paddingHorizontal: 16,
-  },
-  infoCard: {
-    backgroundColor: colors.surface,
-    borderRadius: 10,
-    padding: 14,
+  sectionTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: '700', marginBottom: 12 },
+  bio: { color: colors.textSecondary, fontSize: 14, lineHeight: 21, marginBottom: 10 },
+  quote: {
+    color: colors.primaryDark,
+    fontSize: 14,
+    fontStyle: 'italic',
     marginBottom: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
   },
-  cardHeaderTitle: {
-    fontSize: 15,
+  infoRow: { paddingVertical: 9, borderTopWidth: 1, borderTopColor: colors.border },
+  infoLabel: { color: colors.textSecondary, fontSize: 12, marginBottom: 4 },
+  infoValue: { color: colors.textPrimary, fontSize: 14, fontWeight: '600' },
+  emptyValue: { color: colors.textSecondary, fontSize: 13, fontStyle: 'italic', paddingVertical: 5 },
+  preferenceTitle: {
+    color: colors.textPrimary,
+    fontSize: 14,
     fontWeight: '700',
-    color: colors.textPrimary,
-    marginBottom: 10,
+    marginTop: 8,
+    marginBottom: 6,
   },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  infoRowText: {
-    marginLeft: 10,
-  },
-  infoLabel: {
-    fontSize: 12,
-    color: colors.textSecondary,
-  },
-  infoValue: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.textPrimary,
-  },
-  projectItem: {
-    marginBottom: 10,
-    paddingBottom: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  projectTitleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  projectTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.textPrimary,
-  },
-  statusBadge: {
-    backgroundColor: 'rgba(0, 128, 96, 0.12)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  statusBadgeText: {
-    fontSize: 11,
-    color: colors.primary,
-    fontWeight: '600',
-  },
-  projectDescription: {
-    fontSize: 13,
-    color: colors.textSecondary,
-  },
-  bulletRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  bulletText: {
-    fontSize: 13,
-    color: colors.textPrimary,
-    marginLeft: 8,
-    flex: 1,
-  },
-  chipContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
+  chipContainer: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginBottom: 8 },
   chip: {
-    backgroundColor: 'rgba(0, 128, 96, 0.1)',
+    backgroundColor: colors.surface,
     borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    marginRight: 8,
-    marginBottom: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
   },
-  chipText: {
-    fontSize: 12,
-    color: colors.primary,
-    fontWeight: '600',
-  },
+  chipText: { color: colors.textPrimary, fontSize: 12 },
 });

@@ -153,6 +153,39 @@ export function createFirebaseAuthController(
   }
 
   /**
+   * POST /api/auth/resolve-identifier — maps a username or email to the
+   * account email so the client can call Firebase's email/password sign-in.
+   *
+   * Returns the same shape whether or not an account exists, and never
+   * returns profile data. Strict rate limiting reduces enumeration.
+   */
+  async function resolveIdentifier(req: Request, res: Response): Promise<void> {
+    try {
+      const body = getBody(req);
+      const identifier =
+        typeof body.identifier === 'string'
+          ? body.identifier.trim().toLowerCase()
+          : '';
+
+      if (!identifier || identifier.length > 254) {
+        res.status(400).json({
+          message: 'Enter a valid email address or username.',
+        });
+        return;
+      }
+
+      const account = identifier.includes('@')
+        ? await repository.findByEmail(identifier)
+        : await repository.findByUsername(identifier);
+
+      res.status(200).json({ email: account?.email ?? null });
+    } catch (error) {
+      console.error('[Auth] Identifier resolution error:', error);
+      res.status(500).json({ message: 'Unable to resolve that account' });
+    }
+  }
+
+  /**
    * GET /api/auth/username-available?username=... — preflight check.
    * The unique index remains the source of truth for races.
    */
@@ -184,6 +217,7 @@ export function createFirebaseAuthController(
     registerFirebase,
     syncEmailVerification,
     checkUsernameAvailability,
+    resolveIdentifier,
   };
 }
 
@@ -217,4 +251,11 @@ export async function checkUsernameAvailability(
   res: Response
 ): Promise<void> {
   await getDefaultController().checkUsernameAvailability(req, res);
+}
+
+export async function resolveIdentifier(
+  req: Request,
+  res: Response
+): Promise<void> {
+  await getDefaultController().resolveIdentifier(req, res);
 }

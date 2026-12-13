@@ -8,13 +8,14 @@ import {
   sendMessage,
   getMessages,
   markAsRead,
+  editMessage,
   deleteMessage,
   uploadAttachment,
 } from '../controllers/message.controller';
 import { requireAuth } from '../middleware/auth.middleware';
 
 // 1. Ensure upload destination directory exists
-const uploadDir = path.join(process.cwd(), 'uploads');
+const uploadDir = path.resolve(__dirname, '../../uploads');
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
@@ -30,10 +31,21 @@ const storage = multer.diskStorage({
     // Extract extension or infer default if missing from React Native payload
     let ext = path.extname(file.originalname || '');
     if (!ext) {
-      if (file.mimetype === 'image/png') ext = '.png';
-      else if (file.mimetype === 'image/webp') ext = '.webp';
-      else if (file.mimetype === 'application/pdf') ext = '.pdf';
-      else ext = '.jpg'; // default image fallback
+      const extensionByMime: Record<string, string> = {
+        'image/jpeg': '.jpg',
+        'image/png': '.png',
+        'image/gif': '.gif',
+        'image/webp': '.webp',
+        'application/pdf': '.pdf',
+        'text/plain': '.txt',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+        'application/msword': '.doc',
+        'audio/m4a': '.m4a',
+        'audio/mpeg': '.mp3',
+        'audio/wav': '.wav',
+        'video/mp4': '.mp4',
+      };
+      ext = extensionByMime[file.mimetype] || '.bin';
     }
 
     cb(null, `file-${uniqueSuffix}${ext}`);
@@ -79,6 +91,7 @@ router.post('/', requireAuth, sendMessage);
 router.post('/upload', requireAuth, handleUpload, uploadAttachment);
 router.get('/:conversationId', requireAuth, getMessages);
 router.patch('/:conversationId/read', requireAuth, markAsRead);
+router.patch('/:messageId', requireAuth, editMessage);
 router.delete('/:messageId', requireAuth, deleteMessage);
 
 export default router;

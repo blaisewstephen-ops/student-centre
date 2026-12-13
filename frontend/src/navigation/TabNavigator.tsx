@@ -20,7 +20,7 @@ import { colors } from '../theme/colors';
 
 import HomeScreen from '../screens/HomeScreen';
 import LibraryScreen from '../screens/LibraryScreen';
-import CommunityScreen from '../screens/ExploreScreen';
+import CommunityScreen from '../screens/CommunityScreen';
 import MessagesScreen from '../screens/Messages/MessagesScreen';
 import EventsScreen from '../screens/EventsScreen';
 import CustomHeader from '../components/CustomHeader';

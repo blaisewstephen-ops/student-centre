@@ -1,6 +1,25 @@
+export const POST_BACKGROUND_STYLE_IDS = [
+  'forest-slate',
+  'eucalyptus-mist',
+  'teal-canopy',
+  'seafoam-wash',
+  'olive-leaf',
+  'terracotta-clay',
+  'warm-apricot',
+  'golden-amber',
+  'sunlit-ochre',
+  'berry-plum',
+  'midnight-indigo',
+  'periwinkle-sky',
+  'charcoal-ink',
+  'emerald-to-teal',
+  'sage-to-warm-sand',
+] as const;
+
 export interface PostInput {
   courseUnit: string;
   text: string;
+  backgroundStyle: string;
 }
 
 export type PostInputResult =
@@ -12,7 +31,7 @@ export interface PostCursor {
   id: string;
 }
 
-export function validatePostInput(body: unknown, hasMedia: boolean): PostInputResult {
+export function validatePostInput(body: unknown, hasMedia: boolean, hasDocument = false): PostInputResult {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return { valid: false, error: 'Invalid post.' };
   }
@@ -35,11 +54,27 @@ export function validatePostInput(body: unknown, hasMedia: boolean): PostInputRe
   if (text.length > 5000) {
     return { valid: false, error: 'Post text must be 5,000 characters or fewer.' };
   }
-  if (!text && !hasMedia) {
+  if (!text && !hasMedia && !hasDocument) {
     return { valid: false, error: 'Write something or attach a photo or video.' };
   }
 
-  return { valid: true, value: { courseUnit, text } };
+  const requestedBackground = input.backgroundStyle;
+  if (
+    requestedBackground !== undefined &&
+    requestedBackground !== '' &&
+    (typeof requestedBackground !== 'string' ||
+      !POST_BACKGROUND_STYLE_IDS.includes(requestedBackground as typeof POST_BACKGROUND_STYLE_IDS[number]))
+  ) {
+    return { valid: false, error: 'Choose a valid post background.' };
+  }
+
+  const backgroundStyle =
+    !hasMedia && typeof requestedBackground === 'string' &&
+    POST_BACKGROUND_STYLE_IDS.includes(requestedBackground as typeof POST_BACKGROUND_STYLE_IDS[number])
+      ? requestedBackground
+      : '';
+
+  return { valid: true, value: { courseUnit, text, backgroundStyle } };
 }
 
 export function matchOwnedCourseUnit(units: string[], requestedUnit: string): string | null {

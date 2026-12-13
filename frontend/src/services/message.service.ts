@@ -21,13 +21,42 @@ function normalizeMessage(raw: any): Message {
 
 export async function fetchMessages(
   conversationId: string,
-  before?: string
+  before?: string,
+  limit = 100
 ): Promise<Message[]> {
   const { data } = await api.get<{ messages: any[] }>(
     `/messages/${conversationId}`,
-    { params: before ? { before } : {} }
+    { params: { limit, ...(before ? { before } : {}) } }
   );
   return data.messages.map(normalizeMessage);
+}
+
+export async function fetchAllMessages(
+  conversationId: string
+): Promise<Message[]> {
+  const pageSize = 100;
+  const pages: Message[][] = [];
+  let before: string | undefined;
+
+  while (true) {
+    const page = await fetchMessages(conversationId, before, pageSize);
+    if (page.length === 0) break;
+
+    pages.push(page);
+
+    if (page.length < pageSize) break;
+
+    const oldestMessage = page[0];
+    const cursor = String(oldestMessage?._id || oldestMessage?.id || '');
+
+    if (!cursor || cursor === before) {
+      throw new Error('Message history pagination did not advance.');
+    }
+
+    before = cursor;
+  }
+
+  return pages.reverse().flat();
 }
 
 export async function markConversationRead(conversationId: string): Promise<void> {

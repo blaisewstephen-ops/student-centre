@@ -1,12 +1,23 @@
 export type UserStatus = 'online' | 'offline' | 'away';
 
+export interface UserPreferences {
+  favoriteBooks: string[];
+  academicAssociations: string[];
+  technologyInterests: string[];
+}
+
 export interface User {
   id: string;
   username: string;
   email: string;
   displayName?: string;
+  institution?: string;
+  program?: string;
   avatarUrl?: string | null;
+  coverImageUrl?: string | null;
   bio?: string | null;
+  quote?: string;
+  preferences?: UserPreferences;
   status?: UserStatus;
   lastSeen?: string | null;
   isVerified?: boolean;
@@ -14,16 +25,38 @@ export interface User {
   isDeleted?: boolean;
 }
 
+export type InstitutionCategory =
+  | 'university'
+  | 'college'
+  | 'polytechnic'
+  | 'national_polytechnic'
+  | 'tvet'
+  | 'vocational'
+  | 'specialized'
+  | 'other';
+
+export type AcademicUnitCategory = 'mainUnits' | 'commonUnits' | 'otherUnits';
+
+export interface AcademicUnitDetail {
+  category: AcademicUnitCategory;
+  unit: string;
+  fullName?: string;
+  code?: string;
+}
+
 export interface AcademicProfile {
   id: string;
   country: string;
   institution: string;
+  institutionCategory?: InstitutionCategory;
   levelOfStudy: string;
   yearOfStudy: string;
   program: string;
   mainUnits: string[];
   commonUnits: string[];
   otherUnits: string[];
+  unitDetails?: AcademicUnitDetail[];
+  subjectCombinations?: string[];
   activeUnit: string;
   shareCode: string;
 }
@@ -34,6 +67,7 @@ export interface Conversation {
   isGroup: boolean;
   groupName?: string | null;
   groupAvatarUrl?: string | null;
+  unreadCount?: number;
   createdAt?: string;
   updatedAt?: string;
   lastMessageAt?: string | null;
@@ -49,6 +83,9 @@ export interface MessageReplyPreview {
 export interface Message {
   id: string;
   _id?: string;
+  clientMessageId?: string;
+  pendingDelivery?: boolean;
+  pendingEdit?: boolean;
   conversation: string;
   sender: User;
   content: string;
@@ -57,12 +94,16 @@ export interface Message {
   mediaUrl?: string | null;
   
 attachmentType?: 'image' | 'video' | 'file' | 'audio' | null;
+  attachmentName?: string | null;
+  attachmentMimeType?: string | null;
+  attachmentExtension?: string | null;
   readBy?: string[];
   deliveredTo?: string[];
   isDeleted?: boolean;
   isEdited?: boolean;
   replyTo?: MessageReplyPreview | null;
   deletedFor?: string[];
+  locallyDeletedFor?: string[];
   createdAt?: string;
   updatedAt?: string;
 }
