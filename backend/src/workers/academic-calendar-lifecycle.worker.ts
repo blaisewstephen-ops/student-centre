@@ -1,9 +1,12 @@
+import { startWorkerLoop } from './worker-lifecycle';
 import { AcademicCalendar } from '../models/AcademicCalendar';
+import { AcademicProfile } from '../models/AcademicProfile';
 
 const POLL_INTERVAL_MS = 60_000;
 const BATCH_LIMIT = 200;
 
 let workerStarted = false;
+let stopWorker: (() => Promise<void>) | null = null;
 let running = false;
 let lastProcessedId: any = null;
 
@@ -44,6 +47,92 @@ function localDateKey(timezone: string, now: Date): string {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
+function subtractCalendarDays(dateKey: string, days: number): string {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day - days));
+
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+}
+
+async function archiveCompletedAcademicPeriod(
+  calendar: any,
+  academicYear: string,
+  semester: number,
+  now: Date,
+): Promise<void> {
+  if (!calendar.user) return;
+
+  const profile: any = await AcademicProfile.findOne({ user: calendar.user });
+  if (!profile) return;
+
+  const yearOfStudy = String(profile.yearOfStudy || '').trim();
+  if (!yearOfStudy) return;
+
+  const periodKey = `${academicYear}|${yearOfStudy}|S${semester}`;
+  const mainUnits = [...(profile.mainUnits || [])];
+  const commonUnits = [...(profile.commonUnits || [])];
+  const otherUnits = [...(profile.otherUnits || [])];
+
+  // Do not create empty history entries.
+  if (mainUnits.length + commonUnits.length + otherUnits.length === 0) return;
+
+  // A retry must never archive the same academic period twice.
+  if ((profile.academicHistory || []).some(
+    (entry: any) => entry.periodKey === periodKey
+  )) {
+    return;
+  }
+
+  const unitDetails = (profile.unitDetails || []).map((detail: any) => ({
+    category: detail.category,
+    unit: detail.unit,
+    ...(detail.fullName ? { fullName: detail.fullName } : {}),
+    ...(detail.code ? { code: detail.code } : {}),
+  }));
+
+  const snapshot = {
+    periodKey,
+    academicYear,
+    yearOfStudy,
+    semester,
+    archivedAt: now,
+    mainUnits,
+    commonUnits,
+    otherUnits,
+    unitDetails,
+  };
+
+  // Compare-and-set using the Mongoose version key. If the profile changed
+  // after it was read, this update does nothing and the next worker sweep
+  // can safely re-read the latest profile.
+  const result = await AcademicProfile.updateOne(
+    {
+      _id: profile._id,
+      __v: profile.__v ?? 0,
+      'academicHistory.periodKey': { $ne: periodKey },
+    },
+    {
+      $push: { academicHistory: snapshot },
+      $set: {
+        mainUnits: [],
+        commonUnits: [],
+        otherUnits: [],
+        unitDetails: [],
+        activeUnit: '',
+      },
+      $inc: { __v: 1 },
+    },
+  );
+
+  if (result.modifiedCount === 1) {
+    console.log(
+      '[AcademicCalendarLifecycle] Course units archived:',
+      calendar._id.toString(),
+      periodKey,
+    );
+  }
+}
+
 function nextAcademicYear(year: string): string | null {
   const match = /^(\d{4})\/(\d{4})$/.exec(year);
   if (!match) return null;
@@ -54,6 +143,23 @@ function nextAcademicYear(year: string): string | null {
   if (end !== start + 1 || start >= 9998) return null;
 
   return `${start + 1}/${start + 2}`;
+}
+
+async function getYearOfStudySnapshot(calendar: any): Promise<string | undefined> {
+  if (!calendar.user) return undefined;
+
+  try {
+    const profile: any = await AcademicProfile.findOne({ user: calendar.user });
+    const value = String(profile?.yearOfStudy || '').trim();
+    return value && value.length <= 30 ? value : undefined;
+  } catch (error: any) {
+    console.error(
+      '[AcademicCalendarLifecycle] Could not capture year-of-study snapshot:',
+      calendar._id.toString(),
+      error?.message || error,
+    );
+    return undefined;
+  }
 }
 
 export async function transitionCalendar(calendar: any, now: Date): Promise<void> {
@@ -108,6 +214,7 @@ export async function transitionCalendar(calendar: any, now: Date): Promise<void
     }
 
     const cycleKey = expectedCycleKey;
+    const yearOfStudy = await getYearOfStudySnapshot(calendar);
 
     const historyEntry = {
       field: 'currentSemesterEndDate',
@@ -116,6 +223,8 @@ export async function transitionCalendar(calendar: any, now: Date): Promise<void
       ...(calendar.currentSemesterEndDateSource
         ? { source: calendar.currentSemesterEndDateSource }
         : {}),
+      ...(yearOfStudy ? { yearOfStudy } : {}),
+      isFinalSemester: semester === calendar.semestersPerYear,
       archivedAt: now,
     };
 
@@ -188,8 +297,6 @@ export async function transitionCalendar(calendar: any, now: Date): Promise<void
     return;
   }
 
-  if (today < date) return;
-
   const year = calendar.currentAcademicYear;
   const newYear = isFinalSemester ? nextAcademicYear(year) : year;
 
@@ -213,11 +320,28 @@ export async function transitionCalendar(calendar: any, now: Date): Promise<void
 
   const cycleKey = expectedCycleKey;
 
+  // Archive only inside the seven local calendar days before the next
+  // semester/year begins. Never clear units after the new period starts.
+  const cutoffDate = subtractCalendarDays(date, 7);
+  if (today >= cutoffDate) {
+    await archiveCompletedAcademicPeriod(
+      calendar,
+      year,
+      completed,
+      now,
+    );
+  }
+
+  if (today < date) return;
+
+  const yearOfStudy = await getYearOfStudySnapshot(calendar);
+
   const historyEntry = {
     field,
     cycleKey,
     date,
     ...(source ? { source } : {}),
+    ...(yearOfStudy ? { yearOfStudy } : {}),
     archivedAt: now,
   };
 
@@ -333,11 +457,16 @@ export function startAcademicCalendarLifecycleWorker(): void {
   if (workerStarted) return;
 
   workerStarted = true;
-
   console.log('[AcademicCalendarLifecycle] Worker started.');
-  void processAcademicCalendarTransitions();
 
-  setInterval(() => {
-    void processAcademicCalendarTransitions();
-  }, POLL_INTERVAL_MS);
+  stopWorker = startWorkerLoop(processAcademicCalendarTransitions, POLL_INTERVAL_MS, 'AcademicCalendarLifecycle');
+}
+
+export async function stopAcademicCalendarLifecycleWorker(): Promise<void> {
+  if (!stopWorker) return;
+
+  const stop = stopWorker;
+  stopWorker = null;
+  await stop();
+  workerStarted = false;
 }

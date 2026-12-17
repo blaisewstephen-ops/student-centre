@@ -169,7 +169,7 @@ export default function DrawerNavigator() {
       }}
     >
       <Drawer.Screen
-        name="MainTabs"
+        name="AppTabs"
         component={MainTabsWithUnitReminder}
       />
       <Drawer.Screen

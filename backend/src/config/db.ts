@@ -16,6 +16,13 @@ export async function connectDB(): Promise<void> {
     });
   } catch (error) {
     console.error('[DB] Initial connection failed:', error);
-    process.exit(1);
+    throw error;
+  }
+}
+
+export async function disconnectDB(): Promise<void> {
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.disconnect();
+    console.log('[DB] MongoDB disconnected cleanly');
   }
 }

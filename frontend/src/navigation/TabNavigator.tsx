@@ -126,6 +126,7 @@ export default function TabNavigator() {
         name="LibraryTab"
         component={LibraryScreen}
         options={{
+          tabBarItemStyle: { display: 'none' },
           title: 'Library',
           tabBarLabel: 'Library',
           tabBarIcon: ({ color, focused }) => (

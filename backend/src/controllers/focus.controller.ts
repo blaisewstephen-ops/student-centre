@@ -5,6 +5,9 @@ import { Types } from 'mongoose';
 import { Conversation } from '../models/Conversation';
 import { AcademicProfile } from '../models/AcademicProfile';
 import { Message } from '../models/Message';
+import { UPLOADS_DIR } from '../config/uploads';
+import { GetObjectCommand } from '@aws-sdk/client-s3';
+import { getR2 } from '../config/r2';
 
 function normalizeUnit(value: unknown): string {
   return typeof value === 'string' ? value.trim().toLocaleLowerCase() : '';
@@ -240,7 +243,7 @@ export async function downloadFocusAttachment(req: Request, res: Response) {
       attachmentUrl: { $exists: true, $ne: '' },
       isDeleted: false,
     }).select(
-      'conversation attachmentUrl attachmentName attachmentMimeType focusDownloadAssignments'
+      'conversation sender attachmentUrl attachmentName attachmentMimeType focusDownloadAssignments'
     );
 
     if (!message) {
@@ -266,6 +269,41 @@ export async function downloadFocusAttachment(req: Request, res: Response) {
     }
 
     const storedUrl = String(message.attachmentUrl || '');
+
+    if (storedUrl.startsWith('message-attachments/')) {
+      const senderId = String(message.sender);
+      if (
+        !new RegExp(`^message-attachments/${senderId}/[a-f0-9-]{36}$`, 'i').test(storedUrl)
+      ) {
+        return res.status(400).json({ message: 'Invalid attachment location.' });
+      }
+
+      const { client, bucket } = getR2();
+      const object = await client.send(new GetObjectCommand({
+        Bucket: bucket,
+        Key: storedUrl,
+      }));
+
+      if (!object.Body) {
+        return res.status(404).json({ message: 'The attachment file is unavailable.' });
+      }
+
+      const safeDownloadName = path.basename(
+        String(message.attachmentName || 'attachment')
+      ).replace(/[\r\n"]/g, '_').slice(0, 180) || 'attachment';
+
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${safeDownloadName}"`
+      );
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store');
+
+      const bytes = await object.Body.transformToByteArray();
+      return res.status(200).send(Buffer.from(bytes));
+    }
+
     let pathname = storedUrl;
 
     if (/^https?:\/\//i.test(storedUrl)) {
@@ -288,7 +326,7 @@ export async function downloadFocusAttachment(req: Request, res: Response) {
       return res.status(400).json({ message: 'Invalid attachment filename.' });
     }
 
-    const uploadDirectory = path.resolve(process.cwd(), 'uploads');
+    const uploadDirectory = UPLOADS_DIR;
     const filePath = path.resolve(uploadDirectory, filename);
 
     if (!filePath.startsWith(uploadDirectory + path.sep)) {

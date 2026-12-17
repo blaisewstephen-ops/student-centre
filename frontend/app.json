@@ -9,7 +9,7 @@
     "newArchEnabled": true,
     "scheme": "studentscentre",
     "splash": {
-      "image": "./assets/play_store_512.png",
+      "image": "./assets/Splash screen.png",
       "resizeMode": "contain",
       "backgroundColor": "#129A51"
     },
@@ -73,7 +73,10 @@
         {
           "defaultChannel": "messages",
           "color": "#129A51",
-          "icon": "./assets/notification-icon.png"
+          "icon": "./assets/notification-icon.png",
+          "sounds": [
+            "./assets/sounds/incoming-call.wav"
+          ]
         }
       ],
       "@config-plugins/react-native-blob-util",

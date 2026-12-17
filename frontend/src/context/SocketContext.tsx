@@ -33,6 +33,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   const { token, user } = useAuth();
   const socketRef = useRef<Socket | null>(null);
   const refreshedAuth = useRef(false);
+  const [socket, setSocket] = useState<Socket | null>(null);
   const [isConnected, setIsConnected] = useState(false);
 
   useEffect(() => {
@@ -45,8 +46,9 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       if (socketRef.current) {
         socketRef.current.disconnect();
         socketRef.current = null;
-        setIsConnected(false);
       }
+      setSocket(null);
+      setIsConnected(false);
       return;
     }
 
@@ -97,15 +99,21 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     });
 
     socketRef.current = socket;
+    setSocket(socket);
 
     return () => {
       socket.disconnect();
-      socketRef.current = null;
+
+      if (socketRef.current === socket) {
+        socketRef.current = null;
+        setSocket(current => current === socket ? null : current);
+        setIsConnected(false);
+      }
     };
   }, [token, user]);
 
   return (
-    <SocketContext.Provider value={{ socket: socketRef.current, isConnected }}>
+    <SocketContext.Provider value={{ socket, isConnected }}>
       {children}
     </SocketContext.Provider>
   );

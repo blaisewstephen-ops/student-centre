@@ -236,7 +236,7 @@ setPdfPageCount(0);
 
 const openDownloadedUnit = useCallback((unit: string) => {
 navigation.navigate('MainTabs', {
-screen: 'MainTabs',
+screen: 'AppTabs',
 params: {
 screen: 'LibraryTab',
 params: { selectedUnit: unit },
@@ -776,7 +776,7 @@ Files you save from Library will appear here, organized by course unit.
 <TouchableOpacity
 style={styles.browseLibraryButton}
 onPress={() => navigation.navigate('MainTabs', {
-screen: 'MainTabs',
+screen: 'AppTabs',
 params: { screen: 'LibraryTab' },
 })}
 >

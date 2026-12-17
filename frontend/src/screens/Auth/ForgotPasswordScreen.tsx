@@ -95,7 +95,7 @@ export default function ForgotPasswordScreen({ route, navigation }: Props) {
           onPress={() => {
             if (user && navigation.canGoBack()) navigation.goBack();
             else if (!user) navigation.navigate('Login');
-            else if (user.onboardingComplete) navigation.navigate('MainTabs', { screen: 'MainTabs', params: { screen: 'HomeTab' } });
+            else if (user.onboardingComplete) navigation.navigate('MainTabs', { screen: 'AppTabs', params: { screen: 'HomeTab' } });
             else navigation.navigate('Onboarding');
           }}
           style={styles.secondaryButton}

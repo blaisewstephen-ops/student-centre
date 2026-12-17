@@ -72,7 +72,9 @@ export interface TimetableDto {
   kind?: 'class' | 'study' | 'exam';
   examStartDate?: string;
   institution?: string;
+  institutionKey?: string;
   courseUnit?: string;
+  courseUnitKey?: string;
   createdBy: string;
   updatedBy: string;
   timezone: string;

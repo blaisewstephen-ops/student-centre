@@ -1,6 +1,6 @@
 import { randomBytes } from 'crypto';
 import { Types } from 'mongoose';
-import { AcademicProfile, IAcademicProfile } from '../models/AcademicProfile';
+import { AcademicProfile, IAcademicProfile, IAcademicPeriodArchive } from '../models/AcademicProfile';
 import { AcademicInstitution } from '../models/AcademicInstitution';
 import { AcademicProgrammeOffering } from '../models/AcademicProgrammeOffering';
 import { AcademicProgramme } from '../models/AcademicProgramme';
@@ -12,6 +12,7 @@ export interface AcademicProfileDto extends AcademicProfileInput {
   id: string;
   activeUnit: string;
   shareCode: string;
+  academicHistory?: IAcademicPeriodArchive[];
 }
 
 export interface AcademicCatalogueSelection {
@@ -183,6 +184,13 @@ export function toAcademicProfileDto(profile: IAcademicProfile): AcademicProfile
     ...(profile.subjectCombinations ? { subjectCombinations: [...profile.subjectCombinations] } : {}),
     activeUnit: profile.activeUnit,
     shareCode: profile.shareCode,
+    academicHistory: (profile.academicHistory || []).map((entry) => ({
+      ...entry,
+      mainUnits: [...entry.mainUnits],
+      commonUnits: [...entry.commonUnits],
+      otherUnits: [...entry.otherUnits],
+      ...(entry.unitDetails ? { unitDetails: entry.unitDetails.map((detail) => ({ ...detail })) } : {}),
+    })),
   };
 }
 

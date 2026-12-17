@@ -1,8 +1,10 @@
+import { startWorkerLoop } from './worker-lifecycle';
 import { CallInvitation } from '../models/CallInvitation';
 
 const INTERVAL_MS = 30 * 1000;
 
 let workerStarted = false;
+let stopWorker: (() => Promise<void>) | null = null;
 let sweepRunning = false;
 
 export async function runCallInvitationExpirySweep(): Promise<void> {
@@ -45,13 +47,16 @@ export function startCallInvitationExpiryWorker(): void {
   if (workerStarted) return;
 
   workerStarted = true;
+  console.log('[Call Worker] Worker started.');
 
-  console.log('[Call Worker] Starting invitation expiry monitor.');
+  stopWorker = startWorkerLoop(runCallInvitationExpirySweep, INTERVAL_MS, 'Call Worker');
+}
 
-  // Recover invitations that expired while the server was offline.
-  void runCallInvitationExpirySweep();
+export async function stopCallInvitationExpiryWorker(): Promise<void> {
+  if (!stopWorker) return;
 
-  setInterval(() => {
-    void runCallInvitationExpirySweep();
-  }, INTERVAL_MS);
+  const stop = stopWorker;
+  stopWorker = null;
+  await stop();
+  workerStarted = false;
 }

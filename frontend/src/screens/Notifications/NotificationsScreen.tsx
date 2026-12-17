@@ -149,6 +149,19 @@ export default function NotificationsScreen() {
         return;
       }
 
+      if (item.type === 'academic_calendar' &&
+          (item.academicCampaignType === 'semester_completion' ||
+           item.academicCampaignType === 'semester_commencement')) {
+        if (!/^[a-f0-9]{24}$/i.test(item._id)) {
+          Alert.alert('Campaign unavailable', 'This campaign link is invalid.');
+          return;
+        }
+        navigation.navigate('AcademicCampaign', {
+          notificationId: item._id,
+        });
+        return;
+      }
+
       if (item.type === 'academic_calendar') {
         navigation.navigate('MainTabs', {
           screen: 'Settings',
@@ -164,7 +177,7 @@ export default function NotificationsScreen() {
         }
 
         navigation.navigate('MainTabs', {
-          screen: 'MainTabs',
+          screen: 'AppTabs',
           params: {
             screen: 'LiveEventsTab',
             params: { openEventId: item.eventId },
@@ -188,7 +201,7 @@ export default function NotificationsScreen() {
         }
 
         navigation.navigate('MainTabs', {
-          screen: 'MainTabs',
+          screen: 'AppTabs',
           params: {
             screen: 'HomeTab',
             params: {

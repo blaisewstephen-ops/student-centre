@@ -48,6 +48,14 @@ export async function registerPushNotifications(): Promise<boolean> {
         sound: 'default',
       });
 
+      await Notifications.setNotificationChannelAsync('incoming_calls_v2', {
+        name: 'Incoming calls',
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 300, 200, 300],
+        lightColor: '#129A51',
+        sound: 'incoming-call.wav',
+      });
+
       await Notifications.setNotificationChannelAsync('discussions', {
         name: 'Discussions',
         importance: Notifications.AndroidImportance.MAX,

@@ -3,7 +3,7 @@ import {
   createNativeStackNavigator,
 } from '@react-navigation/native-stack';
 import {
-  ActivityIndicator,
+  Image,
   View,
 } from 'react-native';
 
@@ -25,6 +25,7 @@ import EditProfileScreen from '../screens/Profile/EditProfileScreen';
 import ProfileScreen from '../screens/Profile/ProfileScreen';
 import UserProfileScreen from '../screens/UserProfileScreen';
 import NotificationsScreen from '../screens/Notifications/NotificationsScreen';
+import AcademicCampaignScreen from '../screens/AcademicCampaign/AcademicCampaignScreen';
 import ElectionScreen from '../screens/Election/ElectionScreen';
 import CallScreen from '../screens/Calls/CallScreen';
 import EventConferenceScreen from '../screens/Calls/EventConferenceScreen';
@@ -37,14 +38,16 @@ function LoadingScreen() {
     <View
       style={{
         flex: 1,
-        backgroundColor: colors.background,
-        justifyContent: 'center',
-        alignItems: 'center',
+        backgroundColor: '#129A51',
       }}
     >
-      <ActivityIndicator
-        size="large"
-        color={colors.primary}
+      <Image
+        source={require('../../assets/Splash screen.png')}
+        style={{
+          width: '100%',
+          height: '100%',
+        }}
+        resizeMode="contain"
       />
     </View>
   );
@@ -172,6 +175,11 @@ export default function RootNavigator() {
             }}
           />
 
+          <Stack.Screen
+            name="AcademicCampaign"
+            component={AcademicCampaignScreen}
+            options={{ presentation: "fullScreenModal", gestureEnabled: true }}
+          />
           <Stack.Screen name="Election" component={ElectionScreen} />
           <Stack.Screen name="Call" component={CallScreen} />
           <Stack.Screen name="EventConference" component={EventConferenceScreen} />

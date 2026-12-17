@@ -1,5 +1,4 @@
 import { S3Client } from '@aws-sdk/client-s3';
-import './env';
 
 let client: S3Client | null = null;
 

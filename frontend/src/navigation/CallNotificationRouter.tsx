@@ -15,6 +15,7 @@ const PENDING_DOWNLOAD_KEY = 'pendingDownloadedResource';
 const PENDING_DISCUSSION_KEY = 'pendingDiscussionNotification';
 const PENDING_ELECTION_KEY = 'pendingElectionNotification';
 const PENDING_ACADEMIC_CALENDAR_KEY = 'pendingAcademicCalendarNotification';
+const PENDING_ACADEMIC_CAMPAIGN_KEY = 'pendingAcademicCampaignNotificationId';
 
 type ElectionNotificationType = NonNullable<
   RootStackParamList['Election']
@@ -56,6 +57,8 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
   const [pendingDiscussion, setPendingDiscussion] = useState<PendingDiscussion | null>(null);
   const [pendingElection, setPendingElection] = useState<PendingElection | null>(null);
   const [pendingAcademicCalendar, setPendingAcademicCalendar] = useState(false);
+  const [pendingAcademicCampaignId, setPendingAcademicCampaignId] = useState<string | null>(null);
+  const processedAcademicCampaignKey = useRef<string | null>(null);
   const processedAcademicCalendarKey = useRef<string | null>(null);
   const [pendingDownload, setPendingDownload] = useState<{
     resourceId: string;
@@ -164,6 +167,32 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
         return;
       }
 
+      if (data?.type === 'academic_calendar' &&
+          (data.academicCampaign === true || data.academicCampaign === 'true')) {
+        const notificationId =
+          typeof data.notificationId === 'string' ? data.notificationId : '';
+
+        if (!/^[a-f0-9]{24}$/i.test(notificationId) ||
+            (data.campaignType !== 'semester_completion' &&
+             data.campaignType !== 'semester_commencement')) {
+          console.warn('[Academic campaign routing] Ignored invalid campaign hint.');
+          Notifications.clearLastNotificationResponse();
+          return;
+        }
+
+        try {
+          await AsyncStorage.setItem(
+            PENDING_ACADEMIC_CAMPAIGN_KEY,
+            notificationId
+          );
+          if (mounted) setPendingAcademicCampaignId(notificationId);
+          Notifications.clearLastNotificationResponse();
+        } catch (error) {
+          console.warn('[Academic campaign routing] Could not save notification:', error);
+        }
+        return;
+      }
+
       if (data?.type === 'academic_calendar') {
         try {
           await AsyncStorage.setItem(PENDING_ACADEMIC_CALENDAR_KEY, 'true');
@@ -250,6 +279,16 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
         const savedEventId = await AsyncStorage.getItem(PENDING_EVENT_KEY);
         if (mounted && savedEventId && /^[a-f0-9]{24}$/i.test(savedEventId)) {
           setPendingEventId(savedEventId);
+        }
+
+        const savedAcademicCampaignId = await AsyncStorage.getItem(
+          PENDING_ACADEMIC_CAMPAIGN_KEY
+        );
+        if (mounted && savedAcademicCampaignId &&
+            /^[a-f0-9]{24}$/i.test(savedAcademicCampaignId)) {
+          setPendingAcademicCampaignId(savedAcademicCampaignId);
+        } else if (savedAcademicCampaignId) {
+          await AsyncStorage.removeItem(PENDING_ACADEMIC_CAMPAIGN_KEY);
         }
 
         const savedAcademicCalendar = await AsyncStorage.getItem(
@@ -435,7 +474,7 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
     }
 
     navigationRef.navigate('MainTabs', {
-      screen: 'MainTabs',
+      screen: 'AppTabs',
       params: {
         screen: 'LiveEventsTab',
         params: { openEventId: pendingEventId },
@@ -483,7 +522,7 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
     }
 
     navigationRef.navigate('MainTabs', {
-      screen: 'MainTabs',
+      screen: 'AppTabs',
       params: {
         screen: 'LibraryTab',
         params: {
@@ -527,7 +566,7 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
     }
 
     navigationRef.navigate('MainTabs', {
-      screen: 'MainTabs',
+      screen: 'AppTabs',
       params: {
         screen: 'HomeTab',
         params: {
@@ -546,6 +585,43 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
     isLoading,
     authProvider,
     navigationRef,
+  ]);
+
+  useEffect(() => {
+    if (
+      !pendingAcademicCampaignId ||
+      !navigationReady ||
+      isLoading ||
+      !user ||
+      !user.onboardingComplete ||
+      (authProvider === 'firebase' && !user.isVerified)
+    ) {
+      return;
+    }
+
+    const processingKey = `${pendingAcademicCampaignId}:${user.id}`;
+    if (processedAcademicCampaignKey.current === processingKey) return;
+    processedAcademicCampaignKey.current = processingKey;
+
+    if (!navigationRef.isReady()) {
+      processedAcademicCampaignKey.current = null;
+      return;
+    }
+
+    navigationRef.navigate('AcademicCampaign', {
+      notificationId: pendingAcademicCampaignId,
+    });
+    void AsyncStorage.removeItem(PENDING_ACADEMIC_CAMPAIGN_KEY);
+    setPendingAcademicCampaignId(null);
+  }, [
+    pendingAcademicCampaignId,
+    user?.id,
+    user?.onboardingComplete,
+    user?.isVerified,
+    isLoading,
+    authProvider,
+    navigationRef,
+    navigationReady,
   ]);
 
   useEffect(() => {

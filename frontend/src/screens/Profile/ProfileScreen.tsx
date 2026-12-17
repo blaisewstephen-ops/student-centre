@@ -88,6 +88,16 @@ authUser?.photoURL || authUser?.avatarUrl || authUser?.avatar || null;
 const currentCover = authUser?.coverImageUrl || null;
 
 const [profile, setProfile] = useState<AcademicProfile | null>(null);
+const [selectedArchiveKey, setSelectedArchiveKey] = useState<string | null>(null);
+
+const academicHistory = profile?.academicHistory || [];
+const selectedArchive = useMemo(
+  () =>
+    academicHistory.find(item => item.periodKey === selectedArchiveKey) ||
+    academicHistory[academicHistory.length - 1] ||
+    null,
+  [academicHistory, selectedArchiveKey],
+);
 const [isProfileLoading, setIsProfileLoading] = useState(true);
 const [profileError, setProfileError] = useState<string | null>(null);
 const [isSavingProfile, setIsSavingProfile] = useState(false);
@@ -957,7 +967,7 @@ setPdfPageCount(0);
 
 const openDownloadedUnit = useCallback((unit: string) => {
 navigation.navigate('MainTabs', {
-screen: 'MainTabs',
+screen: 'AppTabs',
 params: {
 screen: 'LibraryTab',
 params: { selectedUnit: unit },
@@ -1508,6 +1518,138 @@ style={{ paddingVertical: 12, alignItems: 'center' }}
 )}
 </View>
 
+
+{!isEditing && academicHistory.length > 0 && (
+  <View style={{
+    marginHorizontal: 16,
+    marginBottom: 16,
+    padding: 13,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 11,
+    backgroundColor: colors.surface,
+  }}>
+    <Text style={{
+      color: colors.textPrimary,
+      fontSize: 16,
+      fontWeight: '800',
+    }}>
+      Previous Units
+    </Text>
+    <Text style={{
+      color: colors.textSecondary,
+      fontSize: 12,
+      marginTop: 3,
+      marginBottom: 10,
+    }}>
+      Archived course units from completed academic periods.
+    </Text>
+
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+      {[...academicHistory].reverse().map(item => {
+        const selected = selectedArchive?.periodKey === item.periodKey;
+        const label = item.yearOfStudy
+          ? `${item.yearOfStudy}, Semester ${item.semester}`
+          : `Academic year ${item.academicYear}, Semester ${item.semester}`;
+
+        return (
+          <TouchableOpacity
+            key={item.periodKey}
+            onPress={() => setSelectedArchiveKey(item.periodKey)}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            style={{
+              borderWidth: 1,
+              borderColor: selected ? colors.primary : colors.border,
+              backgroundColor: selected ? colors.surfaceLight : colors.background,
+              borderRadius: 8,
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+            }}
+          >
+            <Text style={{
+              color: selected ? colors.primary : colors.textPrimary,
+              fontSize: 12,
+              fontWeight: selected ? '800' : '600',
+            }}>
+              {label}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+
+    {selectedArchive && (
+      <View style={{
+        marginTop: 13,
+        paddingTop: 12,
+        borderTopWidth: 1,
+        borderTopColor: colors.border,
+      }}>
+        <Text style={{
+          color: colors.textSecondary,
+          fontSize: 11,
+          marginBottom: 10,
+        }}>
+          Academic year: {selectedArchive.academicYear}
+        </Text>
+
+        {(['mainUnits', 'commonUnits', 'otherUnits'] as const).map(category => {
+          const units = selectedArchive[category] || [];
+          if (units.length === 0) return null;
+
+          const heading = category === 'mainUnits'
+            ? 'Main Units'
+            : category === 'commonUnits'
+              ? 'Common Units'
+              : 'Other Units';
+
+          return (
+            <View key={category} style={{ marginBottom: 10 }}>
+              <Text style={{
+                color: colors.textPrimary,
+                fontSize: 13,
+                fontWeight: '700',
+                marginBottom: 5,
+              }}>
+                {heading}
+              </Text>
+              {units.map((unit, index) => {
+                const detail = selectedArchive.unitDetails?.find(
+                  entry => entry.category === category && entry.unit === unit
+                );
+                const displayName = detail?.fullName || unit;
+                const displayCode = detail?.code ? ` · ${detail.code}` : '';
+
+                return (
+                  <Text
+                    key={`${category}-${unit}-${index}`}
+                    style={{
+                      color: colors.textSecondary,
+                      fontSize: 13,
+                      lineHeight: 20,
+                    }}
+                  >
+                    {'• '}{displayName}{displayCode}
+                  </Text>
+                );
+              })}
+            </View>
+          );
+        })}
+
+        {(selectedArchive.mainUnits || []).length === 0 &&
+          (selectedArchive.commonUnits || []).length === 0 &&
+          (selectedArchive.otherUnits || []).length === 0 && (
+            <Text style={styles.downloadsEmptyText}>
+              No course units were saved for this period.
+            </Text>
+          )}
+      </View>
+    )}
+  </View>
+)}
+
 <View style={styles.tabsHeaderBar}>
   <TouchableOpacity style={styles.profileTabButton} onPress={() => setActiveProfileTab('downloads')} accessibilityRole="tab" accessibilityState={{ selected: activeProfileTab === 'downloads' }}>
     <Ionicons name="download-outline" size={18} color={activeProfileTab === 'downloads' ? colors.primary : colors.textSecondary} />
@@ -1629,7 +1771,7 @@ Files you save from Library will appear here, organized by course unit.
 <TouchableOpacity
 style={styles.browseLibraryButton}
 onPress={() => navigation.navigate('MainTabs', {
-screen: 'MainTabs',
+screen: 'AppTabs',
 params: { screen: 'LibraryTab' },
 })}
 >

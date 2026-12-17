@@ -72,6 +72,88 @@ const addLocalDays = (value: string, days: number) => {
   return formatLocalDate(date);
 };
 
+const getDateKeyInTimezone = (timestamp: number, timezone: string) => {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(timestamp));
+
+  const values: Record<string, string> = {};
+  parts.forEach((part) => {
+    if (part.type !== 'literal') values[part.type] = part.value;
+  });
+
+  return `${values.year}-${values.month}-${values.day}`;
+};
+
+const subtractCalendarDateDays = (value: string, days: number) => {
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day - days));
+  return [
+    date.getUTCFullYear(),
+    String(date.getUTCMonth() + 1).padStart(2, '0'),
+    String(date.getUTCDate()).padStart(2, '0'),
+  ].join('-');
+};
+
+const getExamDateKey = (value: string, timezone: string) => {
+  const dateOnly = value.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (dateOnly) return dateOnly[1];
+
+  const timestamp = new Date(value).getTime();
+  if (!Number.isFinite(timestamp)) return null;
+
+  return getDateKeyInTimezone(timestamp, timezone);
+};
+
+const getClassTimetableExpiry = (
+  timetable: TimetableDto,
+  allTimetables: TimetableDto[],
+) => {
+  if (timetable.kind !== 'class') return null;
+
+  const normalize = (value?: string) =>
+    (value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+
+  const matchingExams = allTimetables
+    .filter((exam) => {
+      if (
+        exam.kind !== 'exam' ||
+        exam.isArchived ||
+        exam.scope !== timetable.scope ||
+        !exam.examStartDate
+      ) return false;
+
+      if (timetable.scope === 'personal') {
+        return exam.createdBy === timetable.createdBy;
+      }
+
+      if (timetable.scope === 'unit') {
+        return (
+          !!normalize(timetable.courseUnitKey) &&
+          !!normalize(timetable.institutionKey) &&
+          normalize(exam.courseUnitKey) === normalize(timetable.courseUnitKey) &&
+          normalize(exam.institutionKey) === normalize(timetable.institutionKey)
+        );
+      }
+
+      return false;
+    })
+    .map((exam) => {
+      const timezone = exam.timezone || 'Africa/Nairobi';
+      const examDate = getExamDateKey(exam.examStartDate!, timezone);
+      return examDate
+        ? { examDate, timezone, cutoff: subtractCalendarDateDays(examDate, 7) }
+        : null;
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+    .sort((a, b) => a.examDate.localeCompare(b.examDate));
+
+  return matchingExams[0] || null;
+};
+
 const getMondayOfLocalWeek = (value: string) => {
   const date = parseLocalDate(value);
   const daysSinceMonday = (date.getDay() + 6) % 7;
@@ -109,6 +191,13 @@ export interface EventItem {
   isVideoConference?: boolean;
   startAt?: string;
   endAt?: string;
+  recurrenceDayOfWeek?: number;
+  recurrenceStartTime?: string;
+  recurrenceTimezone?: string;
+  recurrenceDurationMinutes?: number;
+  timetableKind?: 'class' | 'study';
+  expiryDate?: string;
+  expiryTimezone?: string;
 }
 
 export function mapEventDtoToItem(
@@ -121,7 +210,7 @@ export function mapEventDtoToItem(
 
   let status: EventItem['status'];
   if (event.status === 'expired') {
-    status = 'Expired';
+    status = 'Completed';
   } else if (now < start) {
     status = 'View';
   } else if (end ? now >= end : now.toDateString() !== start.toDateString()) {
@@ -185,6 +274,7 @@ function getNextLessonOccurrence(
   dayOfWeek: number,
   startTime: string,
   timezone: string,
+  durationMinutes: number = 180,
 ): { timestamp: number; day: string; time: string } {
   const now = new Date();
 
@@ -214,9 +304,26 @@ function getNextLessonOccurrence(
     hourCycle: 'h23',
   }).format(now);
 
+  const [currentHour, currentMinute] = currentClock.split(':').map(Number);
+  const currentMinutes = currentHour * 60 + currentMinute;
+  const startMinutes = hour * 60 + minute;
+
   let daysAhead = (dayOfWeek - currentDay + 7) % 7;
-  if (daysAhead === 0 && startTime <= currentClock) {
-    daysAhead = 7;
+
+  if (daysAhead === 0) {
+    // Today is the scheduled day. Keep today's occurrence until it ends.
+    if (currentMinutes >= startMinutes + durationMinutes) {
+      daysAhead = 7;
+    }
+  } else {
+    // Also retain yesterday's occurrence if a lesson crosses midnight.
+    const daysSinceScheduledDay = (currentDay - dayOfWeek + 7) % 7;
+    const elapsedMinutes =
+      daysSinceScheduledDay * 1440 + currentMinutes - startMinutes;
+
+    if (elapsedMinutes >= 0 && elapsedMinutes < durationMinutes) {
+      daysAhead = -daysSinceScheduledDay;
+    }
   }
 
   const target = new Date(Date.UTC(year, month - 1, date + daysAhead));
@@ -281,24 +388,60 @@ function getNextLessonOccurrence(
 export function mapTimetableDtoToItems(
   timetable: TimetableDto,
   type: 'general' | 'personal',
+  allTimetables: TimetableDto[] = [timetable],
 ): EventItem[] {
   if (timetable.kind === 'exam') return [];
+
+  const expiry = getClassTimetableExpiry(timetable, allTimetables);
 
   return timetable.entries.map((entry) => {
     if (entry.dayOfWeek === undefined) {
       throw new Error('Weekly timetable entry is missing its day of week.');
     }
 
+    const normalizeCourseUnit = (value: string) =>
+      value.trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+
+    const matchingException = timetable.durationExceptions?.find(
+      (exception) =>
+        normalizeCourseUnit(exception.courseUnit) ===
+        normalizeCourseUnit(entry.title)
+    );
+
+    const durationMinutes =
+      entry.durationMinutes ??
+      matchingException?.durationMinutes ??
+      timetable.lessonDurationMinutes ??
+      180;
+
+    const timezone = timetable.timezone || 'Africa/Nairobi';
     const occurrence = getNextLessonOccurrence(
       entry.dayOfWeek,
       entry.startTime,
-      timetable.timezone || 'Africa/Nairobi',
+      timezone,
+      durationMinutes,
     );
+
+    const endTimestamp =
+      occurrence.timestamp + durationMinutes * 60 * 1000;
+    const occurrenceDate = expiry
+      ? getDateKeyInTimezone(occurrence.timestamp, expiry.timezone)
+      : null;
+    const expiredByExam = !!(
+      expiry && occurrenceDate && occurrenceDate >= expiry.cutoff
+    );
+
+    const now = Date.now();
+    const status: EventItem['status'] = expiredByExam
+      ? 'Completed'
+      : now >= occurrence.timestamp && now < endTimestamp
+        ? 'Ongoing'
+        : 'View';
 
     return {
       id: `lesson:${timetable._id}:${entry._id || `${entry.dayOfWeek}-${entry.startTime}-${entry.title}`}`,
       title: entry.title,
-      status: 'View',
+      status,
       day: occurrence.day,
       time: occurrence.time,
       type,
@@ -308,6 +451,15 @@ export function mapTimetableDtoToItems(
       kind: 'lesson',
       timetableId: timetable._id,
       timetableEntryId: entry._id,
+      startAt: new Date(occurrence.timestamp).toISOString(),
+      endAt: new Date(endTimestamp).toISOString(),
+      recurrenceDayOfWeek: entry.dayOfWeek,
+      recurrenceStartTime: entry.startTime,
+      recurrenceTimezone: timezone,
+      recurrenceDurationMinutes: durationMinutes,
+      timetableKind: timetable.kind === 'class' ? 'class' : 'study',
+      expiryDate: expiry?.cutoff,
+      expiryTimezone: expiry?.timezone,
       consultants: [],
     };
   });
@@ -425,6 +577,14 @@ export function EventDetailModal({
     return null;
   }
 
+  const modalStatus =
+    selectedEvent.status === 'Ongoing'
+      ? 'Ongoing'
+      : selectedEvent.status === 'Completed' ||
+          selectedEvent.status === 'Expired'
+        ? 'Completed'
+        : 'Upcoming';
+
   return (
     <>
       <Modal
@@ -482,6 +642,11 @@ export function EventDetailModal({
             <Text style={styles.detailText}>
               <Text style={styles.boldLabel}>Time :</Text>{' '}
               {selectedEvent.time}
+            </Text>
+
+            <Text style={styles.detailText}>
+              <Text style={styles.boldLabel}>Status :</Text>{' '}
+              {modalStatus}
             </Text>
           </View>
 
@@ -1001,7 +1166,7 @@ export default function EventsScreen({
     setExamStartDate(formatLocalDate(new Date()));
     setExamStartDatePickerVisible(false);
     setExamWeeks([[{ time: '09:00', cells: {} }]]);
-    setShowWeekendDays(false);
+    setShowWeekendDays(kind === 'study');
     setReminderOffsets([15]);
     setTimetableError('');
     setTimetableSuccess('');
@@ -1113,6 +1278,7 @@ export default function EventsScreen({
           rows.length ? rows : [{ time: '09:00', cells: {} }]
         );
         setShowWeekendDays(
+          timetable.kind === 'study' ||
           timetable.entries.some((entry) => entry.dayOfWeek === 0 || entry.dayOfWeek === 6)
         );
         setReminderOffsets(timetable.reminderOffsets || []);
@@ -1177,16 +1343,29 @@ export default function EventsScreen({
     try {
       if (deleteTarget.kind === 'lesson' && deleteTarget.timetableId) {
         await deleteTimetable(deleteTarget.timetableId);
+
+        setEvents((currentEvents) =>
+          currentEvents.filter(
+            (item) => item.timetableId !== deleteTarget.timetableId
+          )
+        );
       } else if (deleteTarget.isInvited && !deleteTarget.isOwner) {
         await hideInvitedEvent(deleteTarget.id);
+
+        setEvents((currentEvents) =>
+          currentEvents.filter((item) => item.id !== deleteTarget.id)
+        );
       } else if (deleteTarget.isOwner) {
         await deleteEvent(deleteTarget.id);
+
+        setEvents((currentEvents) =>
+          currentEvents.filter((item) => item.id !== deleteTarget.id)
+        );
       } else {
         throw new Error('Only the event creator can delete this event.');
       }
 
       setDeleteTarget(null);
-      await loadEvents();
     } catch (error: any) {
       setActionError(
         error?.response?.data?.message ||
@@ -1276,7 +1455,7 @@ export default function EventsScreen({
     }
 
     const isExam = timetableKind === 'exam';
-    const days = showWeekendDays
+    const days = timetableKind === 'study' || showWeekendDays
       ? TIMETABLE_DAYS
       : TIMETABLE_DAYS.slice(0, 5);
 
@@ -1685,7 +1864,7 @@ export default function EventsScreen({
         );
 
         const mappedLessons = personalTimetables.flatMap((timetable) =>
-          mapTimetableDtoToItems(timetable, 'personal')
+          mapTimetableDtoToItems(timetable, 'personal', personalTimetables)
         );
 
         if (requestId === eventsRequestId.current) setEvents(
@@ -1749,8 +1928,9 @@ export default function EventsScreen({
         )
         .map((event) => mapEventDtoToItem(event, 'general'));
 
-      const mappedLessons = [...uniqueTimetables.values()].flatMap((timetable) =>
-        mapTimetableDtoToItems(timetable, 'general')
+      const allTimetables = [...uniqueTimetables.values()];
+      const mappedLessons = allTimetables.flatMap((timetable) =>
+        mapTimetableDtoToItems(timetable, 'general', allTimetables)
       );
 
       const statusOrder: Record<EventItem['status'], number> = {
@@ -1785,8 +1965,85 @@ export default function EventsScreen({
   useFocusEffect(
     useCallback(() => {
       void loadEvents();
-      return undefined;
-    }, [loadEvents])
+
+      // Update recurring lesson statuses locally; no network refresh needed.
+      const refreshInterval = setInterval(() => {
+        setEvents((currentEvents) => {
+          const refreshed = currentEvents.map((item) => {
+            if (
+              item.kind !== 'lesson' ||
+              item.recurrenceDayOfWeek === undefined ||
+              !item.recurrenceStartTime ||
+              !item.recurrenceTimezone ||
+              !item.recurrenceDurationMinutes
+            ) {
+              return item;
+            }
+
+            const occurrence = getNextLessonOccurrence(
+              item.recurrenceDayOfWeek,
+              item.recurrenceStartTime,
+              item.recurrenceTimezone,
+              item.recurrenceDurationMinutes,
+            );
+            const endTimestamp =
+              occurrence.timestamp +
+              item.recurrenceDurationMinutes * 60 * 1000;
+            const now = Date.now();
+            const occurrenceDate =
+              item.timetableKind === 'class' && item.expiryDate
+                ? getDateKeyInTimezone(
+                    occurrence.timestamp,
+                    item.expiryTimezone || item.recurrenceTimezone,
+                  )
+                : null;
+            const expiredByExam = !!(
+              item.timetableKind === 'class' &&
+              item.expiryDate &&
+              occurrenceDate &&
+              occurrenceDate >= item.expiryDate
+            );
+
+            return {
+              ...item,
+              day: occurrence.day,
+              time: occurrence.time,
+              sortAt: occurrence.timestamp,
+              startAt: new Date(occurrence.timestamp).toISOString(),
+              endAt: new Date(endTimestamp).toISOString(),
+              status: expiredByExam
+                ? 'Completed' as const
+                : now >= occurrence.timestamp && now < endTimestamp
+                  ? 'Ongoing' as const
+                  : 'View' as const,
+            };
+          });
+
+          if (activeTab === 'general') {
+            const statusOrder: Record<EventItem['status'], number> = {
+              View: 0,
+              Join: 0,
+              Ongoing: 1,
+              Completed: 2,
+              Expired: 3,
+            };
+            refreshed.sort((a, b) => {
+              const difference =
+                statusOrder[a.status] - statusOrder[b.status];
+              return difference || (a.sortAt || 0) - (b.sortAt || 0);
+            });
+          } else {
+            refreshed.sort(
+              (a, b) => (a.sortAt || 0) - (b.sortAt || 0)
+            );
+          }
+
+          return refreshed;
+        });
+      }, 30000);
+
+      return () => clearInterval(refreshInterval);
+    }, [loadEvents, activeTab])
   );
 
   const filteredEvents = events;
@@ -1942,6 +2199,9 @@ export default function EventsScreen({
                   style={[
                     styles.badgeBase,
                     badgeStyle,
+                    item.status === 'View'
+                      ? { backgroundColor: colors.primary }
+                      : null,
                   ]}
                   onPress={() => handleOpenEvent(item)}
                 >
@@ -2942,9 +3202,9 @@ export default function EventsScreen({
               </View>
             ) : (
               <>
-            <View style={styles.timetableGridToolbar}>
+            <View style={[styles.timetableGridToolbar, { marginTop: 16 }]}>
               <Text style={styles.timetableSectionTitle}>Weekly schedule</Text>
-              {!showWeekendDays ? (
+              {timetableKind !== 'study' && !showWeekendDays ? (
                 <TouchableOpacity
                   style={styles.addWeekendButton}
                   onPress={() => setShowWeekendDays(true)}
@@ -2952,9 +3212,7 @@ export default function EventsScreen({
                   <Ionicons name="add-circle-outline" size={19} color={colors.primary} />
                   <Text style={styles.addWeekendText}>Add weekend</Text>
                 </TouchableOpacity>
-              ) : (
-                <Text style={styles.weekendAddedText}>Saturday & Sunday added</Text>
-              )}
+              ) : null}
             </View>
 
             <ScrollView horizontal showsHorizontalScrollIndicator>
@@ -2962,7 +3220,7 @@ export default function EventsScreen({
                 <View style={styles.timetableGridRow}>
                   <Text style={[styles.timetableGridHeader, styles.serialColumn]}>No.</Text>
                   <Text style={[styles.timetableGridHeader, styles.timeColumn]}>Time</Text>
-                  {TIMETABLE_DAYS.slice(0, showWeekendDays ? 7 : 5).map((day) => (
+                  {TIMETABLE_DAYS.slice(0, timetableKind === 'study' || showWeekendDays ? 7 : 5).map((day) => (
                     <Text key={day.day} style={styles.dayColumnHeader}>
                       {day.label}
                     </Text>
@@ -2985,7 +3243,7 @@ export default function EventsScreen({
                       style={[styles.timetableCellInput, styles.timeColumn]}
                     />
 
-                    {TIMETABLE_DAYS.slice(0, showWeekendDays ? 7 : 5).map((day) => (
+                    {TIMETABLE_DAYS.slice(0, timetableKind === 'study' || showWeekendDays ? 7 : 5).map((day) => (
                       <View key={day.day} style={{ width: 112 }}>
                         <TextInput
                           value={row.cells[day.day] || ''}

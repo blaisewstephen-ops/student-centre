@@ -35,6 +35,8 @@ export interface IAcademicCalendar extends Document {
     cycleKey: string;
     date: string;
     source?: AcademicDateSource;
+    yearOfStudy?: string;
+    isFinalSemester?: boolean;
     archivedAt: Date;
   }[];
   dateAudit: IAcademicDateAudit[];
@@ -70,6 +72,8 @@ const dateHistorySchema = new Schema(
       type: String,
       enum: ['student', 'borrowed', 'consensus'],
     },
+    yearOfStudy: { type: String, trim: true, maxlength: 30 },
+    isFinalSemester: { type: Boolean },
     archivedAt: { type: Date, required: true },
   },
   { _id: false }

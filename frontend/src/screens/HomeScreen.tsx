@@ -551,7 +551,7 @@ export function CreatePostScreen({
       <View style={styles.mediaPickerBar}>
         <TouchableOpacity style={styles.mediaPickerOption} onPress={pickImage}>
           <Ionicons name="image-outline" size={24} color="#2e7d32" />
-          <Text style={styles.mediaPickerText}>Photos/videos</Text>
+          <Text style={styles.mediaPickerText}>Photos</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.mediaPickerOption} onPress={pickDocument}>
           <Ionicons name="document-text-outline" size={24} color="#2e7d32" />

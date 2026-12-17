@@ -190,6 +190,12 @@ export function registerMessageHandlers(
         }
       }
 
+      if (attachmentUrl) {
+        return ack?.({
+          error: 'Attachments must be uploaded and sent through the authenticated HTTP endpoint',
+        });
+      }
+
       const focusDownloadAssignments = attachmentUrl && !conversation.isGroup && conversation.focusState?.unit
         ? [{
             recipient: conversation.participants.find(

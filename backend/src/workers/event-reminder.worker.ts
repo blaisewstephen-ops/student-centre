@@ -1,3 +1,4 @@
+import { startWorkerLoop } from './worker-lifecycle';
 import { AcademicProfile } from '../models/AcademicProfile';
 import { Event } from '../models/Event';
 import { Timetable } from '../models/Timetable';
@@ -19,6 +20,8 @@ const RETRY_DELAY_MS = 15_000;
 const BATCH_LIMIT = 50;
 
 let running = false;
+let workerStarted = false;
+let stopWorker: (() => Promise<void>) | null = null;
 
 export async function processOneDueReminder(): Promise<boolean> {
   const now = new Date();
@@ -591,9 +594,19 @@ async function processDueReminders(): Promise<void> {
 }
 
 export function startEventReminderWorker(): void {
+  if (workerStarted) return;
+
+  workerStarted = true;
   console.log('[EventReminders] Worker started.');
-  void processDueReminders();
-  setInterval(() => {
-    void processDueReminders();
-  }, POLL_INTERVAL_MS);
+
+  stopWorker = startWorkerLoop(processDueReminders, POLL_INTERVAL_MS, 'EventReminders');
+}
+
+export async function stopEventReminderWorker(): Promise<void> {
+  if (!stopWorker) return;
+
+  const stop = stopWorker;
+  stopWorker = null;
+  await stop();
+  workerStarted = false;
 }

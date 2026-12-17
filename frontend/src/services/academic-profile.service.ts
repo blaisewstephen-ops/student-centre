@@ -1,7 +1,7 @@
 import { api } from './api';
 import { AcademicProfile } from '../types/models';
 
-export type AcademicProfileDraft = Omit<AcademicProfile, 'id' | 'activeUnit' | 'shareCode'>;
+export type AcademicProfileDraft = Omit<AcademicProfile, 'id' | 'activeUnit' | 'shareCode' | 'academicHistory'>;
 
 export type AcademicProfileCompletionInput = AcademicProfileDraft & {
   institutionId?: string;

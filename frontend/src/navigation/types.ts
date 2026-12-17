@@ -29,7 +29,7 @@ export type TabParamList = {
  * The drawer hosts the bottom-tab navigator and available drawer screens.
  */
 export type DrawerParamList = {
-  MainTabs: NavigatorScreenParams<TabParamList>;
+  AppTabs: NavigatorScreenParams<TabParamList>;
   Settings: { openAcademicCalendar?: boolean } | undefined;
   SecurityPrivacy: undefined;
 };
@@ -64,6 +64,7 @@ export type RootStackParamList = {
   EditProfile: undefined;
   Profile: undefined;
   Notifications: undefined;
+  AcademicCampaign: { notificationId: string };
   Election: {
     electionId?: string;
     notificationType?:

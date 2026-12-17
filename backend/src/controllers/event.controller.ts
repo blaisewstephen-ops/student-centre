@@ -11,7 +11,7 @@ import { TrackSource } from '@livekit/protocol';
 import { randomUUID } from 'crypto';
 import { EventAttendee } from '../models/EventAttendee';
 import { Timetable, ITimetableEntry } from '../models/Timetable';
-import { synchronizeTimetableEvents } from '../services/timetable-event-sync';
+import { synchronizeTimetableEvents, synchronizeClassTimetablesForExam } from '../services/timetable-event-sync';
 import { User } from '../models/User';
 import { cloudinary } from '../config/cloudinary';
 import { createNotification } from '../utils/notify';
@@ -1408,6 +1408,9 @@ export async function createTimetable(req: Request, res: Response) {
     });
 
     await synchronizeTimetableEvents(timetable);
+    if (timetable.kind === 'exam') {
+      await synchronizeClassTimetablesForExam(timetable);
+    }
 
     return res.status(201).json({ timetable });
   } catch (error) {
@@ -1521,6 +1524,9 @@ export async function updateTimetable(req: Request, res: Response) {
     await timetable.save();
 
     await synchronizeTimetableEvents(timetable);
+    if (timetable.kind === 'exam') {
+      await synchronizeClassTimetablesForExam(timetable);
+    }
 
     return res.status(200).json({ timetable });
   } catch (error) {
@@ -1554,6 +1560,9 @@ export async function deleteTimetable(req: Request, res: Response) {
     await timetable.save();
 
     await synchronizeTimetableEvents(timetable);
+    if (timetable.kind === 'exam') {
+      await synchronizeClassTimetablesForExam(timetable);
+    }
 
     return res.status(200).json({ message: 'Timetable archived.' });
   } catch (error) {

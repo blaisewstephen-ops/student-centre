@@ -8,7 +8,9 @@ export type AcademicCalendarTaskType =
   | 'semester_end_3d'
   | 'semester_end_day'
   | 'semester_follow_up'
-  | 'consensus_check';
+  | 'consensus_check'
+  | 'semester_completion_campaign'
+  | 'semester_commencement_campaign';
 
 export type AcademicCalendarDeliveryStatus =
   | 'pending'
@@ -33,10 +35,15 @@ export interface IAcademicCalendarDelivery extends Document {
   sentAt?: Date;
   lastError?: string;
   notificationCreatedAt?: Date;
+  notificationId?: Types.ObjectId;
   pushCompletedAt?: Date;
   pushOutcome?: 'accepted' | 'no_tokens';
   pushAttempts: number;
   pushLastError?: string;
+  academicYear?: string;
+  semesterNumber?: number;
+  yearOfStudy?: string;
+  isFinalSemester?: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -65,6 +72,8 @@ const academicCalendarDeliverySchema =
           'semester_end_day',
           'semester_follow_up',
           'consensus_check',
+          'semester_completion_campaign',
+          'semester_commencement_campaign',
         ],
         required: true,
       },
@@ -95,6 +104,7 @@ const academicCalendarDeliverySchema =
       sentAt: { type: Date },
       lastError: { type: String, maxlength: 500 },
       notificationCreatedAt: { type: Date },
+      notificationId: { type: Schema.Types.ObjectId, ref: 'Notification' },
       pushCompletedAt: { type: Date },
       pushOutcome: {
         type: String,
@@ -102,6 +112,35 @@ const academicCalendarDeliverySchema =
       },
       pushAttempts: { type: Number, default: 0, min: 0 },
       pushLastError: { type: String, maxlength: 500 },
+      academicYear: {
+        type: String,
+        match: /^\d{4}\/\d{4}$/,
+        required: function (this: any) {
+          return String(this.taskType || '').endsWith('_campaign');
+        },
+      },
+      semesterNumber: {
+        type: Number,
+        min: 1,
+        max: 4,
+        required: function (this: any) {
+          return String(this.taskType || '').endsWith('_campaign');
+        },
+      },
+      isFinalSemester: { type: Boolean },
+      yearOfStudy: {
+        type: String,
+        trim: true,
+        maxlength: 30,
+        required: function (this: any) {
+          return String(this.taskType || '').endsWith('_campaign');
+        },
+        validate: {
+          validator: (value: unknown) =>
+            typeof value === 'string' && value.trim().length > 0,
+          message: 'Campaign yearOfStudy must be a non-empty string.',
+        },
+      },
     },
     { timestamps: true }
   );

@@ -7,6 +7,18 @@ export interface IAcademicUnitDetail {
   code?: string;
 }
 
+export interface IAcademicPeriodArchive {
+  periodKey: string;
+  academicYear: string;
+  yearOfStudy: string;
+  semester: number;
+  archivedAt: Date;
+  mainUnits: string[];
+  commonUnits: string[];
+  otherUnits: string[];
+  unitDetails?: IAcademicUnitDetail[];
+}
+
 export interface IAcademicProfile extends Document {
   _id: Types.ObjectId;
   user: Types.ObjectId;
@@ -22,6 +34,7 @@ export interface IAcademicProfile extends Document {
   commonUnits: string[];
   otherUnits: string[];
   unitDetails?: IAcademicUnitDetail[];
+  academicHistory?: IAcademicPeriodArchive[];
   subjectCombinations?: string[];
   activeUnit: string;
   shareCode: string;
@@ -46,6 +59,21 @@ const academicUnitDetailSchema = new Schema<IAcademicUnitDetail>(
     unit: { type: String, required: true, trim: true, minlength: 1, maxlength: 60 },
     fullName: { type: String, trim: true, maxlength: 120 },
     code: { type: String, trim: true, maxlength: 40 },
+  },
+  { _id: false }
+);
+
+const academicPeriodArchiveSchema = new Schema<IAcademicPeriodArchive>(
+  {
+    periodKey: { type: String, required: true, trim: true, maxlength: 64 },
+    academicYear: { type: String, required: true, trim: true, maxlength: 9 },
+    yearOfStudy: { type: String, required: true, trim: true, maxlength: 30 },
+    semester: { type: Number, required: true, min: 1, max: 20 },
+    archivedAt: { type: Date, required: true },
+    mainUnits: { type: [unitSchema], default: [] },
+    commonUnits: { type: [unitSchema], default: [] },
+    otherUnits: { type: [unitSchema], default: [] },
+    unitDetails: { type: [academicUnitDetailSchema], default: [] },
   },
   { _id: false }
 );
@@ -80,8 +108,10 @@ const academicProfileSchema = new Schema<IAcademicProfile>(
     commonUnits: { type: [unitSchema], default: [] },
     otherUnits: { type: [unitSchema], default: [] },
     unitDetails: { type: [academicUnitDetailSchema], default: undefined },
+    academicHistory: { type: [academicPeriodArchiveSchema], default: [] },
     subjectCombinations: { type: [unitSchema], default: undefined },
-    activeUnit: { type: String, required: true, trim: true, maxlength: 60 },
+    // Empty is permitted only for system-managed semester rollover.
+    activeUnit: { type: String, required: false, trim: true, maxlength: 60, default: '' },
     shareCode: {
       type: String,
       required: true,

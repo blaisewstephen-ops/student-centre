@@ -13,6 +13,12 @@ export interface AppNotification {
   eventAction?: 'invitation' | 'updated' | 'reminder' | 'ended';
   eventStartAt?: string;
   eventEndAt?: string;
+  academicCampaignType?: 'semester_completion' | 'semester_commencement';
+  academicYear?: string;
+  semesterNumber?: number;
+  yearOfStudy?: string;
+  isFinalSemester?: boolean;
+  academicPeriodKey?: string;
   callId?: string;
   postId?: string;
   discussionId?: string;
@@ -37,6 +43,30 @@ export async function fetchMyNotifications(): Promise<{
     notifications: Array.isArray(data.notifications) ? data.notifications : [],
     unreadCount: Number(data.unreadCount || 0),
   };
+}
+
+export interface AcademicCampaign {
+  type: 'semester_completion' | 'semester_commencement';
+  academicYear: string;
+  semesterNumber: number;
+  yearOfStudy: string;
+  isFinalSemester?: boolean;
+  academicPeriodKey: string;
+  content: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export async function fetchAcademicCampaign(
+  notificationId: string
+): Promise<AcademicCampaign> {
+  if (!/^[a-f0-9]{24}$/i.test(notificationId)) {
+    throw new Error('Invalid academic campaign notification ID.');
+  }
+  const { data } = await api.get(
+    `/notifications/campaign/${notificationId}`
+  );
+  return data.campaign as AcademicCampaign;
 }
 
 export async function markNotificationRead(id: string): Promise<void> {

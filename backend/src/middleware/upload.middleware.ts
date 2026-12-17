@@ -2,14 +2,9 @@
 import multer, { type FileFilterCallback } from 'multer';
 import type { Request } from 'express';
 import path from 'path';
-import fs from 'fs';
+import { UPLOADS_DIR } from '../config/uploads';
 
-// Ensure upload directory exists
-const uploadDir = path.join(__dirname, '../uploads');
-
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
+const uploadDir = UPLOADS_DIR;
 
 // Disk storage configuration
 const storage = multer.diskStorage({

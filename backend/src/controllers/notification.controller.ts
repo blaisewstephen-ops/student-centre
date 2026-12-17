@@ -43,6 +43,61 @@ export async function getMyNotifications(req: Request, res: Response) {
   }
 }
 
+export async function getAcademicCampaignNotification(req: Request, res: Response) {
+  try {
+    const userId = req.user?.userId;
+    const rawId = req.params.notificationId;
+    const notificationId = Array.isArray(rawId) ? rawId[0] : rawId;
+
+    if (!userId) {
+      return res.status(401).json({ message: 'Authentication required' });
+    }
+
+    if (
+      typeof notificationId !== 'string' ||
+      !Types.ObjectId.isValid(notificationId)
+    ) {
+      return res.status(400).json({ message: 'Invalid notification ID' });
+    }
+
+    const notification = await Notification.findOne({
+      _id: notificationId,
+      recipient: userId,
+      type: 'academic_calendar',
+      academicCampaignType: {
+        $in: ['semester_completion', 'semester_commencement'],
+      },
+      academicYear: { $exists: true },
+      semesterNumber: { $exists: true },
+      yearOfStudy: { $exists: true, $ne: '' },
+      academicPeriodKey: { $exists: true, $ne: '' },
+    });
+
+    if (!notification) {
+      return res.status(404).json({ message: 'Campaign notification not found' });
+    }
+
+    return res.status(200).json({
+      campaign: {
+        type: notification.academicCampaignType,
+        academicYear: notification.academicYear,
+        semesterNumber: notification.semesterNumber,
+        yearOfStudy: notification.yearOfStudy,
+        ...(typeof notification.isFinalSemester === 'boolean'
+          ? { isFinalSemester: notification.isFinalSemester }
+          : {}),
+        academicPeriodKey: notification.academicPeriodKey,
+        content: notification.content,
+        isRead: notification.isRead,
+        createdAt: notification.createdAt,
+      },
+    });
+  } catch (error) {
+    console.error('[Notification] GetAcademicCampaignNotification error:', error);
+    return res.status(500).json({ message: 'Failed to fetch campaign notification' });
+  }
+}
+
 export async function markNotificationRead(req: Request, res: Response) {
   try {
     const userId = req.user?.userId;

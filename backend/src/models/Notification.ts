@@ -39,6 +39,12 @@ export interface INotification extends Document {
   discussionId?: Types.ObjectId;
   discussionKind?: 'comment' | 'challenge';
   parentDiscussionId?: Types.ObjectId;
+  academicCampaignType?: 'semester_completion' | 'semester_commencement';
+  academicYear?: string;
+  semesterNumber?: number;
+  yearOfStudy?: string;
+  isFinalSemester?: boolean;
+  academicPeriodKey?: string;
   dedupeKey?: string;
   endedPushStatus?: 'pending' | 'processing' | 'sent' | 'no_tokens' | 'failed';
   endedPushAttempts?: number;
@@ -123,6 +129,50 @@ const notificationSchema = new Schema<INotification>(
     discussionId: { type: Schema.Types.ObjectId, ref: 'PostDiscussion' },
     discussionKind: { type: String, enum: ['comment', 'challenge'] },
     parentDiscussionId: { type: Schema.Types.ObjectId, ref: 'PostDiscussion' },
+    academicCampaignType: {
+      type: String,
+      enum: ['semester_completion', 'semester_commencement'],
+      required: function (this: any) {
+        return Boolean(this.academicPeriodKey);
+      },
+    },
+    academicYear: {
+      type: String,
+      match: /^\d{4}\/\d{4}$/,
+      required: function (this: any) {
+        return Boolean(this.academicCampaignType);
+      },
+    },
+    semesterNumber: {
+      type: Number,
+      min: 1,
+      max: 4,
+      required: function (this: any) {
+        return Boolean(this.academicCampaignType);
+      },
+    },
+    yearOfStudy: {
+      type: String,
+      trim: true,
+      maxlength: 30,
+      required: function (this: any) {
+        return Boolean(this.academicCampaignType);
+      },
+      validate: {
+        validator: (value: unknown) =>
+          typeof value === 'string' && value.trim().length > 0,
+        message: 'Campaign yearOfStudy must be a non-empty string.',
+      },
+    },
+    isFinalSemester: { type: Boolean },
+    academicPeriodKey: {
+      type: String,
+      trim: true,
+      maxlength: 100,
+      required: function (this: any) {
+        return Boolean(this.academicCampaignType);
+      },
+    },
     dedupeKey: {
       type: String,
       maxlength: 250,

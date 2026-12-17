@@ -314,7 +314,7 @@ export default function SettingsScreen() {
     <View style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity
-          onPress={() => navigation.navigate('MainTabs')}
+          onPress={() => navigation.navigate('AppTabs')}
           style={styles.headerIcon}
           accessibilityLabel="Back to main screen"
         >

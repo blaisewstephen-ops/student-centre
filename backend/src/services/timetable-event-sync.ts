@@ -2,6 +2,92 @@ import { Event } from '../models/Event';
 import { ITimetable, ITimetableEntry, Timetable } from '../models/Timetable';
 import { User } from '../models/User';
 import { scheduleEventReminders } from './event-reminder-scheduler';
+
+function calendarDateInTimezone(value: Date, timezone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(value);
+
+  const values: Record<string, string> = {};
+  for (const part of parts) {
+    if (part.type !== 'literal') values[part.type] = part.value;
+  }
+
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function subtractCalendarDays(value: string, days: number): string {
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day - days));
+  return date.toISOString().slice(0, 10);
+}
+
+async function findClassTimetableExpiry(
+  timetable: ITimetable,
+): Promise<{ cutoffDate: string; timezone: string } | null> {
+  if (timetable.kind !== 'class') return null;
+
+  const filter: Record<string, unknown> = {
+    kind: 'exam',
+    scope: timetable.scope,
+    isArchived: false,
+    examStartDate: { $type: 'string' },
+  };
+
+  if (timetable.scope === 'personal') {
+    filter.createdBy = timetable.createdBy;
+  } else {
+    if (!timetable.institutionKey || !timetable.courseUnitKey) return null;
+    filter.institutionKey = timetable.institutionKey;
+    filter.courseUnitKey = timetable.courseUnitKey;
+  }
+
+  const exams = await Timetable.find(filter).sort({ examStartDate: 1 });
+  const matchingExam = exams.find((exam) =>
+    typeof exam.examStartDate === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(exam.examStartDate)
+  );
+
+  if (!matchingExam?.examStartDate) return null;
+
+  return {
+    cutoffDate: subtractCalendarDays(matchingExam.examStartDate, 7),
+    timezone: matchingExam.timezone || 'Africa/Nairobi',
+  };
+}
+
+/**
+ * Recalculate matching class timetables immediately after an exam timetable
+ * is created or updated. A missing active exam means no class expiry applies.
+ */
+export async function synchronizeClassTimetablesForExam(
+  examTimetable: ITimetable,
+): Promise<void> {
+  if (examTimetable.kind !== 'exam') return;
+
+  const filter: Record<string, unknown> = {
+    kind: 'class',
+    scope: examTimetable.scope,
+    isArchived: false,
+  };
+
+  if (examTimetable.scope === 'personal') {
+    filter.createdBy = examTimetable.createdBy;
+  } else {
+    if (!examTimetable.institutionKey || !examTimetable.courseUnitKey) return;
+    filter.institutionKey = examTimetable.institutionKey;
+    filter.courseUnitKey = examTimetable.courseUnitKey;
+  }
+
+  const classTimetables = await Timetable.find(filter);
+  for (const classTimetable of classTimetables) {
+    await synchronizeTimetableEvents(classTimetable);
+  }
+}
+
 import {
   calculateExamTimetableOccurrence,
   calculateNextTimetableOccurrence,
@@ -263,6 +349,12 @@ export async function synchronizeTimetableEvents(
     return;
   }
 
+  // Only class timetables are bounded by an associated exam timetable.
+  // Study timetable recurrence remains unchanged.
+  const classExpiry = timetable.kind === 'class'
+    ? await findClassTimetableExpiry(timetable)
+    : null;
+
   for (const entry of timetable.entries) {
     if (entry.dayOfWeek === undefined) {
       throw new Error('Weekly timetable entries must include a day of week.');
@@ -299,13 +391,42 @@ export async function synchronizeTimetableEvents(
       timetableId,
       timetableEntryId: entry._id,
       status: 'active',
-      startAt: { $gt: now },
+      ...(classExpiry ? {} : { startAt: { $gt: now } }),
     }).sort({ startAt: 1 });
 
-    const existing = existingEvents[0] || null;
+    let retainedEvents = existingEvents;
+    if (classExpiry) {
+      const beforeCutoff = [];
+      for (const existingEvent of existingEvents) {
+        if (
+          calendarDateInTimezone(
+            new Date(existingEvent.startAt),
+            classExpiry.timezone,
+          ) >= classExpiry.cutoffDate
+        ) {
+          await cancelEvent(existingEvent);
+        } else if (new Date(existingEvent.startAt).getTime() > now.getTime()) {
+          beforeCutoff.push(existingEvent);
+        }
+      }
+      retainedEvents = beforeCutoff;
+
+      // The cutoff is inclusive. Do not generate another class occurrence
+      // on or after it, but retain any already-generated pre-cutoff session.
+      if (
+        calendarDateInTimezone(
+          occurrence.startAt,
+          classExpiry.timezone,
+        ) >= classExpiry.cutoffDate
+      ) {
+        continue;
+      }
+    }
+
+    const existing = retainedEvents[0] || null;
 
     // Retain one upcoming Event and cancel any duplicate upcoming records.
-    for (const duplicate of existingEvents.slice(1)) {
+    for (const duplicate of retainedEvents.slice(1)) {
       await cancelEvent(duplicate);
     }
 

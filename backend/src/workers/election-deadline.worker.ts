@@ -1,3 +1,4 @@
+import { startWorkerLoop } from './worker-lifecycle';
 import {
   notifyEligibleElectionStudents,
   notifyElectionWinner,
@@ -11,6 +12,7 @@ import {
 const INTERVAL_MS = 30 * 1000;
 
 let workerStarted = false;
+let stopWorker: (() => Promise<void>) | null = null;
 let sweepRunning = false;
 
 export async function runElectionDeadlineSweep(): Promise<void> {
@@ -197,13 +199,16 @@ export function startElectionDeadlineWorker(): void {
   if (workerStarted) return;
 
   workerStarted = true;
+  console.log('[Election Worker] Worker started.');
 
-  console.log('[Election Worker] Starting deadline monitor.');
+  stopWorker = startWorkerLoop(runElectionDeadlineSweep, INTERVAL_MS, 'Election Worker');
+}
 
-  // Recover elections whose deadlines passed while the server was offline.
-  void runElectionDeadlineSweep();
+export async function stopElectionDeadlineWorker(): Promise<void> {
+  if (!stopWorker) return;
 
-  setInterval(() => {
-    void runElectionDeadlineSweep();
-  }, INTERVAL_MS);
+  const stop = stopWorker;
+  stopWorker = null;
+  await stop();
+  workerStarted = false;
 }

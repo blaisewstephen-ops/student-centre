@@ -3,7 +3,7 @@ import { User } from '../models/User';
 
 interface ExpoPushMessage {
   to: string;
-  sound: 'default';
+  sound: string;
   title: string;
   body: string;
   priority: 'high';
@@ -96,7 +96,8 @@ async function sendPushToUser(
   title: string,
   body: string,
   data: Record<string, string>,
-  channelId: string = 'messages'
+  channelId: string = 'messages',
+  sound: string = 'default'
 ): Promise<void> {
   try {
     const recipient = await User.findById(recipientId).select('pushTokens');
@@ -107,7 +108,7 @@ async function sendPushToUser(
       recipient.pushTokens.map((token) =>
         sendExpoRequest({
           to: token,
-          sound: 'default',
+          sound,
           title: title.slice(0, 100),
           body: body.slice(0, 200),
           priority: 'high',
@@ -380,7 +381,8 @@ export async function sendExpoEventReminderPushToUser(
 export async function sendExpoAcademicCalendarPushToUser(
   recipientId: string,
   body: string,
-  title = 'Academic calendar update'
+  title = 'Academic calendar update',
+  data: Record<string, string> = { type: 'academic_calendar' }
 ): Promise<boolean> {
   const recipient = await User.findById(recipientId).select('pushTokens');
   const tokens = [...new Set(recipient?.pushTokens || [])];
@@ -396,7 +398,7 @@ export async function sendExpoAcademicCalendarPushToUser(
         body: body.slice(0, 200),
         priority: 'high',
         channelId: 'events',
-        data: { type: 'academic_calendar' },
+        data,
       };
 
       const payload = JSON.stringify(message);
@@ -615,6 +617,7 @@ export async function sendExpoIncomingCallPush(
       callId,
       callType,
     },
-    'incoming_calls'
+    'incoming_calls_v2',
+    'incoming-call.wav'
   );
 }

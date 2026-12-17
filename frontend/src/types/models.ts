@@ -44,6 +44,18 @@ export interface AcademicUnitDetail {
   code?: string;
 }
 
+export interface AcademicPeriodArchive {
+  periodKey: string;
+  academicYear: string;
+  yearOfStudy?: string;
+  semester: number;
+  archivedAt: string;
+  mainUnits: string[];
+  commonUnits: string[];
+  otherUnits: string[];
+  unitDetails?: AcademicUnitDetail[];
+}
+
 export interface AcademicProfile {
   id: string;
   country: string;
@@ -56,6 +68,7 @@ export interface AcademicProfile {
   commonUnits: string[];
   otherUnits: string[];
   unitDetails?: AcademicUnitDetail[];
+  academicHistory?: AcademicPeriodArchive[];
   subjectCombinations?: string[];
   activeUnit: string;
   shareCode: string;
