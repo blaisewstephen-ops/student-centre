@@ -1,6 +1,8 @@
-import axios from 'axios';
+import axios, { type InternalAxiosRequestConfig } from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
+
+import { auth, authProvider } from './firebase';
 
 const LOCAL_IP = '192.168.1.100';
 const LOCAL_PORT = '5000';
@@ -25,17 +27,58 @@ export const api = axios.create({
   timeout: 15000,
 });
 
+export async function getAuthTokenForMedia(forceRefresh = false): Promise<string | null> {
+  if (authProvider === 'firebase') {
+    const currentUser = auth?.currentUser;
+    if (!currentUser) return null;
+
+    try {
+      return await currentUser.getIdToken(forceRefresh);
+    } catch {
+      return null;
+    }
+  }
+
+  return AsyncStorage.getItem('authToken');
+}
+
 api.interceptors.request.use(async (config) => {
-  const token = await AsyncStorage.getItem('authToken');
+  const token = await getAuthTokenForMedia();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
 
+interface RetryableConfig extends InternalAxiosRequestConfig {
+  _authRetry?: boolean;
+}
+
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
+    const original = error.config as RetryableConfig | undefined;
+
+    // On a single 401, force one token refresh and replay the request. This
+    // covers clock skew and revoked/expired Firebase ID tokens without
+    // creating a retry loop.
+    if (
+      authProvider === 'firebase' &&
+      error.response?.status === 401 &&
+      original &&
+      !original._authRetry &&
+      auth?.currentUser
+    ) {
+      original._authRetry = true;
+
+      const refreshed = await getAuthTokenForMedia(true);
+      if (refreshed) {
+        original.headers = original.headers ?? ({} as never);
+        original.headers.Authorization = `Bearer ${refreshed}`;
+        return api(original);
+      }
+    }
+
     if (error.response?.status === 401) {
       console.warn('[API] Unauthorized — token may be expired');
     }

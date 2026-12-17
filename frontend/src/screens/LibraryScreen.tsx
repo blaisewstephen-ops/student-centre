@@ -1,3 +1,4 @@
+import { useFocusEffect } from '@react-navigation/native';
 import React, {
   useCallback,
   useEffect,
@@ -11,6 +12,7 @@ import {
   Dimensions,
   FlatList,
   Image,
+  Linking,
   Keyboard,
   Modal,
   ScrollView,
@@ -31,7 +33,6 @@ import {
 
 import { Ionicons, Feather, MaterialIcons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system/legacy';
-import * as MediaLibrary from 'expo-media-library';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Brightness from 'expo-brightness';
@@ -39,6 +40,7 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 import * as NavigationBar from 'expo-navigation-bar';
 
 import { Video, ResizeMode, AVPlaybackStatus } from 'expo-av';
+import Pdf from 'react-native-pdf';
 
 import Animated, {
   Easing,
@@ -50,6 +52,31 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAuth } from '../context/AuthContext';
+import AuthenticatedImage from '../components/common/AuthenticatedImage';
+import {
+  getDownloadedResources,
+  saveResourceOffline,
+  removeDownloadedResource,
+  syncNativeDownloads,
+} from '../services/downloads.service';
+import {
+  fetchAcademicProfile,
+  updateActiveUnit,
+} from '../services/academic-profile.service';
+import {
+  fetchUnitResources,
+  uploadCourseResource,
+  updateCourseResource,
+  deleteCourseResource,
+  getResourceDownloadUrl,
+  fetchResourceComments,
+  createResourceComment,
+  updateResourceComment,
+  deleteResourceComment,
+  type CourseResource,
+  type ResourceCommentDto,
+} from '../services/resource.service';
 
 const colors = {
   primary: '#1B5E20',
@@ -79,112 +106,26 @@ export interface LibraryItem {
   image: string;
   avatar: string;
   fileUrl: any;
-  type: 'document' | 'video';
+  type: 'document' | 'video' | 'image';
   description: string;
+  courseUnit?: string;
+  mimeType?: string;
+  fileName?: string;
+  fileSize?: number;
+  uploadedById?: string;
   references?: string[];
 }
 
 export interface CommentItem {
   id: string;
   author: string;
+  authorId?: string;
   avatar: string;
   text: string;
   image?: string | null;
   isOwn?: boolean;
   replies?: CommentItem[];
 }
-
-const INITIAL_LIBRARY_ITEMS: Record<string, LibraryItem[]> = {
-  Documents: [
-    {
-      id: '1',
-      title: 'Digital Communication',
-      author: 'Chris Mayo',
-      image:
-        'https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=600&q=80',
-      avatar:
-        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
-      fileUrl:
-        'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
-      type: 'document',
-      description:
-        'An in-depth guide exploring modern digital communication protocols, network architecture, and effective data transfer mechanisms in enterprise environments.',
-      references: [
-        'Tanenbaum, A. S. - Computer Networks (5th Edition)',
-        'IEEE Xplore Digital Library Protocol Standards',
-      ],
-    },
-    {
-      id: '2',
-      title: 'Learn Java Programming',
-      author: 'Anthony Ndiema',
-      image:
-        'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=600&q=80',
-      avatar:
-        'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=150&q=80',
-      fileUrl:
-        'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf',
-      type: 'document',
-      description:
-        'Master Object-Oriented Programming principles, robust data structures, and enterprise backend application development using Java.',
-      references: [
-        'Bloch, Joshua - Effective Java (3rd Edition)',
-        'Oracle Java SE Documentation & Guidelines',
-      ],
-    },
-  ],
-
-  Media: [
-    {
-      id: 'm1',
-      title: 'Introduction to Mobile Apps',
-      author: 'Chris Mayo',
-      image:
-        'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=600&q=80',
-      avatar:
-        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=150&q=80',
-      fileUrl: FALLBACK_VIDEO_URI,
-      type: 'video',
-      description:
-        'A comprehensive video overview introducing the foundational lifecycle, UI design principles, and deployment workflows for mobile applications.',
-      references: [
-        'Mobile App Development Lifecycle Overview - ACM',
-      ],
-    },
-    {
-      id: 'm2',
-      title: 'Advanced JavaScript Video Tutorial',
-      author: 'Anthony Ndiema',
-      image:
-        'https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=600&q=80',
-      avatar:
-        'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=150&q=80',
-      fileUrl: FALLBACK_VIDEO_URI,
-      type: 'video',
-      description:
-        'Deep dive into closures, asynchronous JavaScript, event loops, prototypal inheritance, and performance optimization techniques.',
-      references: [
-        "You Don't Know JS Yet - Kyle Simpson",
-        'MDN Web Docs - JavaScript Mechanics',
-      ],
-    },
-  ],
-};
-
-const INITIAL_COMMENTS: Record<string, CommentItem[]> = {
-  '1': [
-    {
-      id: 'c1',
-      author: 'You',
-      avatar:
-        'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=150&q=80',
-      text:
-        'This document really helped me understand protocol layers!',
-      isOwn: true,
-      replies: [],
-    },
-  ],
-};
 
 const isVideoFile = (
   nameOrUri: string,
@@ -262,8 +203,9 @@ const findCommentInTree = (
   return null;
 };
 
-export default function LibraryScreen({ navigation }: any) {
+export default function LibraryScreen({ navigation, route }: any) {
   const insets = useSafeAreaInsets();
+  const { user } = useAuth();
 
   const {
     width: windowWidth,
@@ -275,9 +217,10 @@ export default function LibraryScreen({ navigation }: any) {
   >('Documents');
 
   const [libraryData, setLibraryData] =
-    useState<Record<string, LibraryItem[]>>(
-      INITIAL_LIBRARY_ITEMS
-    );
+    useState<Record<string, LibraryItem[]>>({
+      Documents: [],
+      Media: [],
+    });
 
   const [searchQuery, setSearchQuery] =
     useState('');
@@ -291,17 +234,150 @@ export default function LibraryScreen({ navigation }: any) {
   const [selectedItem, setSelectedItem] =
     useState<LibraryItem | null>(null);
 
+  const [pdfViewerUri, setPdfViewerUri] = useState<string | null>(null);
+  const [pdfViewerTitle, setPdfViewerTitle] = useState('');
+  const [pdfPage, setPdfPage] = useState(1);
+  const [pdfPageCount, setPdfPageCount] = useState(0);
+  const pdfRef = useRef<any>(null);
+
   const [refreshing, setRefreshing] =
+    useState(false);
+
+  const [academicUnits, setAcademicUnits] =
+    useState<string[]>([]);
+
+  const [activeUnit, setActiveUnit] =
+    useState('');
+
+  const [libraryLoading, setLibraryLoading] =
+    useState(false);
+
+  const [isUploading, setIsUploading] =
     useState(false);
 
   const [downloadMessage, setDownloadMessage] =
     useState('');
+
+  const [downloadedResourceIds, setDownloadedResourceIds] =
+    useState<Set<string>>(() => new Set());
 
   /*
    * ---------------------------------------------------------
    * VIDEO STATE
    * ---------------------------------------------------------
    */
+
+  const pausedDownloadIdsRef = useRef<Set<string>>(new Set());
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      let syncing = false;
+
+      const accountId = user?.id;
+
+      if (!accountId) {
+        setDownloadedResourceIds(new Set());
+        return () => {
+          active = false;
+        };
+      }
+
+      const notify = (message: string, duration = 3000) => {
+        setDownloadMessage(message);
+        setTimeout(() => {
+          setDownloadMessage(current =>
+            current === message ? '' : current
+          );
+        }, duration);
+      };
+
+      const syncDownloads = async () => {
+        if (!active || syncing || Platform.OS !== 'android') return;
+
+        syncing = true;
+
+        try {
+          const result = await syncNativeDownloads(accountId);
+          if (!active) return;
+
+          const pausedNow = new Set(
+            result.paused.map(item => item.resourceId)
+          );
+
+          const previouslyPaused = pausedDownloadIdsRef.current;
+
+          for (const item of result.paused) {
+            if (!previouslyPaused.has(item.resourceId)) {
+              notify('Please check your Internet connection', 3500);
+            }
+          }
+
+          for (const resourceId of previouslyPaused) {
+            const completed = result.completed.some(
+              item => item.resourceId === resourceId
+            );
+            const failed = result.failed.some(
+              item => item.resourceId === resourceId
+            );
+
+            if (
+              !pausedNow.has(resourceId) &&
+              !completed &&
+              !failed
+            ) {
+              notify('Downloading...', 3000);
+            }
+          }
+
+          if (result.completed.length > 0) {
+            notify('Downloaded', 3000);
+          }
+
+          if (result.failed.length > 0) {
+            notify('Download failed. Please try again.', 3500);
+          }
+
+          pausedDownloadIdsRef.current = pausedNow;
+
+          const saved = await getDownloadedResources(accountId);
+          if (active) {
+            setDownloadedResourceIds(
+              new Set(saved.map(item => item.resourceId))
+            );
+          }
+        } catch (error) {
+          console.warn('[Library downloads] Sync failed:', error);
+        } finally {
+          syncing = false;
+        }
+      };
+
+      getDownloadedResources(accountId)
+        .then(resources => {
+          if (active) {
+            setDownloadedResourceIds(
+              new Set(resources.map(resource => resource.resourceId))
+            );
+          }
+        })
+        .catch(() => {});
+
+      if (Platform.OS === 'android') {
+        void syncDownloads();
+      }
+
+      const interval = setInterval(() => {
+        void syncDownloads();
+      }, 2500);
+
+      return () => {
+        active = false;
+        clearInterval(interval);
+        pausedDownloadIdsRef.current.clear();
+      };
+    }, [user?.id])
+  );
 
   const videoRef = useRef<Video>(null);
 
@@ -387,6 +463,9 @@ export default function LibraryScreen({ navigation }: any) {
   const [isCreateModalVisible, setIsCreateModalVisible] =
     useState(false);
 
+  const [editingResource, setEditingResource] =
+    useState<LibraryItem | null>(null);
+
   const [newTitle, setNewTitle] =
     useState('');
 
@@ -418,9 +497,13 @@ export default function LibraryScreen({ navigation }: any) {
     useState<string | null>(null);
 
   const [commentsMap, setCommentsMap] =
-    useState<Record<string, CommentItem[]>>(
-      INITIAL_COMMENTS
-    );
+    useState<Record<string, CommentItem[]>>({});
+
+  const [commentsLoadError, setCommentsLoadError] =
+    useState(false);
+
+  const [commentsRetryToken, setCommentsRetryToken] =
+    useState(0);
 
   const [commentText, setCommentText] =
     useState('');
@@ -883,6 +966,58 @@ export default function LibraryScreen({ navigation }: any) {
       translateY,
       keyboardTranslateY,
     ]);
+
+  useEffect(() => {
+    if (!isCommentModalVisible || !activeCommentItemId) {
+      return;
+    }
+
+    const resourceId = activeCommentItemId;
+    let cancelled = false;
+
+    const mapComment = (
+      comment: ResourceCommentDto
+    ): CommentItem => ({
+      id: comment.id,
+      author:
+        comment.author ||
+        comment.username ||
+        'Student',
+      authorId: comment.authorId,
+      avatar: comment.avatar || '',
+      text: comment.text,
+      isOwn: comment.authorId === user?.id,
+      replies: (comment.replies || []).map(mapComment),
+    });
+
+    setCommentsLoadError(false);
+
+    fetchResourceComments(resourceId)
+      .then(serverComments => {
+        if (cancelled) return;
+
+        setCommentsMap(previous => ({
+          ...previous,
+          [resourceId]: serverComments.map(mapComment),
+        }));
+
+        setCommentsLoadError(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+
+        setCommentsLoadError(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isCommentModalVisible,
+    activeCommentItemId,
+    user?.id,
+    commentsRetryToken,
+  ]);
 
   const panResponder =
     useRef(
@@ -1704,6 +1839,210 @@ export default function LibraryScreen({ navigation }: any) {
    * ---------------------------------------------------------
    */
 
+  const loadUnitResources = useCallback(
+    async (unit: string) => {
+      if (!unit) {
+        setLibraryData({
+          Documents: [],
+          Media: [],
+        });
+        return;
+      }
+
+      setLibraryLoading(true);
+
+      try {
+        const resources = await fetchUnitResources(unit);
+
+        const mapped: LibraryItem[] = resources.map(
+          (resource: CourseResource) => {
+            const mime = resource.mimeType || '';
+            const type: LibraryItem['type'] =
+              mime.startsWith('video/')
+                ? 'video'
+                : mime.startsWith('image/')
+                  ? 'image'
+                  : 'document';
+
+            return {
+              id: resource.id,
+              title: resource.title,
+              author:
+                resource.uploadedBy?.displayName ||
+                resource.uploadedBy?.username ||
+                'Student',
+              image: resource.thumbnailUrl || '',
+              avatar: resource.uploadedBy?.avatarUrl || '',
+              fileUrl: null,
+              type,
+              description: resource.description || '',
+              courseUnit: resource.courseUnit,
+              mimeType: mime,
+              fileName: resource.fileName,
+              fileSize: resource.fileSize,
+              uploadedById: resource.uploadedBy?.id,
+            };
+          }
+        );
+
+        setLibraryData({
+          Documents: mapped.filter(
+            item => item.type === 'document'
+          ),
+          Media: mapped.filter(
+            item => item.type === 'video' || item.type === 'image'
+          ),
+        });
+      } finally {
+        setLibraryLoading(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadAcademicUnits = async () => {
+      try {
+        const profile = await fetchAcademicProfile();
+
+        const units = Array.from(
+          new Set([
+            ...(profile.mainUnits || []),
+            ...(profile.commonUnits || []),
+            ...(profile.otherUnits || []),
+          ].map(unit => unit.trim()).filter(Boolean))
+        );
+
+        if (cancelled) return;
+
+        setAcademicUnits(units);
+
+        const requestedUnit = route?.params?.selectedUnit;
+        const preferred =
+          (requestedUnit && units.includes(requestedUnit)
+            ? requestedUnit
+            : null) ||
+          units.find(unit => unit === profile.activeUnit) ||
+          units[0] ||
+          '';
+
+        setActiveUnit(preferred);
+      } catch (error: any) {
+        if (!cancelled) {
+          Alert.alert(
+            'Academic profile unavailable',
+            error?.response?.data?.message ||
+              'Could not load your course units. Please try again.'
+          );
+        }
+      }
+    };
+
+    loadAcademicUnits();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const requestedUnit = route?.params?.selectedUnit;
+    if (!requestedUnit) return;
+
+    setActiveUnit(requestedUnit);
+    setSubmittedQuery('');
+    setSearchQuery('');
+
+    updateActiveUnit(requestedUnit).catch((error: any) => {
+      Alert.alert(
+        'Unit update failed',
+        error?.response?.data?.message ||
+          'The selected course unit could not be activated.'
+      );
+    });
+
+    // Clear the one-time navigation request so a later visit can select
+    // the same unit again.
+    navigation.setParams({ selectedUnit: undefined });
+  }, [route?.params?.selectedUnit]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!activeUnit) {
+      setLibraryData({
+        Documents: [],
+        Media: [],
+      });
+      return;
+    }
+
+    setLibraryLoading(true);
+
+    fetchUnitResources(activeUnit)
+      .then(resources => {
+        if (cancelled) return;
+
+        const mapped: LibraryItem[] = resources.map(
+          resource => {
+            const mime = resource.mimeType || '';
+            const type: LibraryItem['type'] =
+              mime.startsWith('video/')
+                ? 'video'
+                : mime.startsWith('image/')
+                  ? 'image'
+                  : 'document';
+
+            return {
+              id: resource.id,
+              title: resource.title,
+              author:
+                resource.uploadedBy?.displayName ||
+                resource.uploadedBy?.username ||
+                'Student',
+              image: resource.thumbnailUrl || '',
+              avatar: resource.uploadedBy?.avatarUrl || '',
+              fileUrl: null,
+              type,
+              description: resource.description || '',
+              courseUnit: resource.courseUnit,
+              mimeType: mime,
+              fileName: resource.fileName,
+              fileSize: resource.fileSize,
+              uploadedById: resource.uploadedBy?.id,
+            };
+          }
+        );
+
+        setLibraryData({
+          Documents: mapped.filter(
+            item => item.type === 'document'
+          ),
+          Media: mapped.filter(
+            item => item.type === 'video' || item.type === 'image'
+          ),
+        });
+      })
+      .catch((error: any) => {
+        if (!cancelled) {
+          Alert.alert(
+            'Library unavailable',
+            error?.response?.data?.message ||
+              'Could not load resources for this course unit.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLibraryLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeUnit]);
+
   const currentItems =
     libraryData[activeTab] || [];
 
@@ -1730,13 +2069,22 @@ export default function LibraryScreen({ navigation }: any) {
     ]);
 
   const handleRefresh =
-    useCallback(() => {
-      setRefreshing(true);
+    useCallback(async () => {
+      if (!activeUnit) return;
 
-      setTimeout(() => {
+      setRefreshing(true);
+      try {
+        await loadUnitResources(activeUnit);
+      } catch (error: any) {
+        Alert.alert(
+          'Refresh failed',
+          error?.response?.data?.message ||
+            'Could not refresh this course unit.'
+        );
+      } finally {
         setRefreshing(false);
-      }, 900);
-    }, []);
+      }
+    }, [activeUnit, loadUnitResources]);
 
   const handleSearchToggle =
     () => {
@@ -1809,193 +2157,158 @@ export default function LibraryScreen({ navigation }: any) {
    */
 
   const showDownloadMessage =
-    (message: string) => {
+    (message: string, duration = 3500) => {
       setDownloadMessage(message);
 
       setTimeout(() => {
         setDownloadMessage('');
-      }, 3500);
+      }, duration);
     };
 
-  const handleDownload =
-    async (
-      itemTitle: string,
-      fileAttachmentOrUrl: any,
-      imageFallbackUrl: string
-    ) => {
-      try {
-        let sourceUri = '';
-        let filename =
-          `resource_${Date.now()}`;
+  const handleEditResource = (item: LibraryItem) => {
+    setEditingResource(item);
+    setNewTitle(item.title);
+    setNewDescription(item.description || '');
+    setNewThumbnail(null);
+    setNewResourceFile(null);
+    setNewReferences([]);
+    setCurrentReferenceInput('');
+    setIsCreateModalVisible(true);
+  };
 
-        if (
-          fileAttachmentOrUrl &&
-          typeof fileAttachmentOrUrl ===
-            'object' &&
-          fileAttachmentOrUrl.uri
-        ) {
-          sourceUri =
-            fileAttachmentOrUrl.uri;
+  const handleDeleteResource = (item: LibraryItem) => {
+    Alert.alert(
+      'Delete resource',
+      `Are you sure you want to delete "${item.title}"? This cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteCourseResource(item.id);
 
-          filename =
-            fileAttachmentOrUrl.name ||
-            filename;
-        } else if (
-          typeof fileAttachmentOrUrl ===
-            'string' &&
-          fileAttachmentOrUrl
-        ) {
-          sourceUri =
-            fileAttachmentOrUrl;
+              setLibraryData(previous => ({
+                ...previous,
+                Documents: previous.Documents.filter(
+                  resource => resource.id !== item.id
+                ),
+                Media: previous.Media.filter(
+                  resource => resource.id !== item.id
+                ),
+              }));
 
-          filename =
-            sourceUri
-              .split('?')[0]
-              .split('/')
-              .pop() ||
-            filename;
-        } else if (
-          imageFallbackUrl
-        ) {
-          sourceUri =
-            imageFallbackUrl;
-
-          filename =
-            sourceUri
-              .split('?')[0]
-              .split('/')
-              .pop() ||
-            'resource.jpg';
-        }
-
-        if (!sourceUri) {
-          throw new Error(
-            'No downloadable resource is available.'
-          );
-        }
-
-        let localUri =
-          sourceUri;
-
-        if (
-          /^https?:\/\//i.test(
-            sourceUri
-          )
-        ) {
-          const baseDir =
-            FileSystem.documentDirectory ||
-            FileSystem.cacheDirectory;
-
-          if (!baseDir) {
-            throw new Error(
-              'No writable app storage is available.'
-            );
-          }
-
-          localUri =
-            `${baseDir}${filename.replace(
-              /[^a-zA-Z0-9._-]/g,
-              '_'
-            )}`;
-
-          const result =
-            await FileSystem.downloadAsync(
-              sourceUri,
-              localUri
-            );
-
-          localUri = result.uri;
-        }
-
-        const media =
-          isMediaFile(filename);
-
-        if (media) {
-          const permission =
-            await MediaLibrary.requestPermissionsAsync();
-
-          if (
-            permission.status !==
-            'granted'
-          ) {
-            Alert.alert(
-              'Permission required',
-              'Allow media access to save this item to your gallery.'
-            );
-
-            return;
-          }
-
-          await MediaLibrary.createAssetAsync(
-            localUri
-          );
-
-          showDownloadMessage(
-            `${itemTitle} saved to Gallery`
-          );
-
-          return;
-        }
-
-        if (Platform.OS === 'android') {
-          const permissions =
-            await FileSystem.StorageAccessFramework
-              .requestDirectoryPermissionsAsync();
-
-          if (!permissions.granted) {
-            return;
-          }
-
-          const base64 =
-            await FileSystem.readAsStringAsync(
-              localUri,
-              {
-                encoding:
-                  FileSystem.EncodingType
-                    .Base64,
-              }
-            );
-
-          const mimeType =
-            /\.pdf$/i.test(filename)
-              ? 'application/pdf'
-              : 'application/octet-stream';
-
-          const destination =
-            await FileSystem.StorageAccessFramework
-              .createFileAsync(
-                permissions.directoryUri,
-                filename,
-                mimeType
+              setSelectedItem(previous =>
+                previous?.id === item.id ? null : previous
               );
 
-          await FileSystem.writeAsStringAsync(
-            destination,
-            base64,
-            {
-              encoding:
-                FileSystem.EncodingType
-                  .Base64,
-            }
-          );
+              setDownloadedResourceIds(previous => {
+                const next = new Set(previous);
+                next.delete(item.id);
+                return next;
+              });
 
-          showDownloadMessage(
-            `${itemTitle} saved to selected folder`
-          );
-        } else {
-          await Share.share({
-            message:
-              `${itemTitle}\n${sourceUri}`,
-          });
-        }
-      } catch (error: any) {
-        Alert.alert(
-          'Download Error',
-          error?.message ||
-            'Failed to save the resource.'
-        );
+              if (user?.id) {
+                try {
+                  await removeDownloadedResource(user.id, item.id);
+                } catch {
+                  // Backend deletion succeeded; local cleanup is best-effort.
+                }
+              }
+
+              showDownloadMessage(
+                `${item.title} deleted successfully`,
+                2000
+              );
+            } catch (error: any) {
+              Alert.alert(
+                'Delete failed',
+                error?.response?.data?.message ||
+                  error?.message ||
+                  'The resource could not be deleted.'
+              );
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleResourceOptions = (item: LibraryItem) => {
+    Alert.alert(
+      'Resource options',
+      item.title,
+      [
+        {
+          text: 'Edit',
+          onPress: () => handleEditResource(item),
+        },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => handleDeleteResource(item),
+        },
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+      ]
+    );
+  };
+
+  const handleDownload = async (item: LibraryItem) => {
+    try {
+      const courseUnit = item.courseUnit || activeUnit;
+
+      if (!item.id || !courseUnit) {
+        throw new Error('Resource ID or course unit is missing.');
       }
-    };
+
+      const mimeType =
+        item.mimeType ||
+        (item.type === 'video'
+          ? 'video/mp4'
+          : item.type === 'image'
+            ? 'image/jpeg'
+            : 'application/pdf');
+
+      if (!user?.id) {
+        throw new Error('Please sign in to download this resource.');
+      }
+
+      const input = {
+        resourceId: item.id,
+        title: item.title,
+        courseUnit,
+        fileName: item.fileName || item.title,
+        mimeType,
+        fileSize: item.fileSize || 0,
+        type: item.type,
+      };
+
+      const result = await saveResourceOffline(user.id, input);
+
+      setDownloadedResourceIds(previous => {
+        const next = new Set(previous);
+        next.add(item.id);
+        return next;
+      });
+
+      showDownloadMessage(
+        result.alreadyDownloaded
+          ? `${item.title} is already available offline`
+          : `${item.title} saved for offline access`
+      );
+    } catch (error: any) {
+      Alert.alert(
+        'Download failed',
+        error?.response?.data?.message ||
+          error?.message ||
+          'Could not save this resource.'
+      );
+    }
+  };
 
   /*
    * ---------------------------------------------------------
@@ -2103,24 +2416,72 @@ export default function LibraryScreen({ navigation }: any) {
           await DocumentPicker.getDocumentAsync(
             {
               type: '*/*',
-              copyToCacheDirectory:
-                true,
+              copyToCacheDirectory: true,
             }
           );
 
         if (
-          !result.canceled &&
-          result.assets?.[0]
+          result.canceled ||
+          !result.assets?.[0]
         ) {
-          setNewResourceFile(
-            result.assets[0]
+          return;
+        }
+
+        const selectedFile = result.assets[0];
+        const documentDirectory =
+          FileSystem.documentDirectory;
+
+        if (!documentDirectory) {
+          throw new Error(
+            'The app document storage is unavailable. Please try again.'
           );
         }
+
+        const safeFileName =
+          selectedFile.name.replace(
+            /[^a-zA-Z0-9._-]/g,
+            '_'
+          );
+
+        const stableFileUri =
+          `${documentDirectory}students-centre-resource-${Date.now()}-${safeFileName}`;
+
+        await FileSystem.copyAsync({
+          from: selectedFile.uri,
+          to: stableFileUri,
+        });
+
+        const copiedFileInfo =
+          await FileSystem.getInfoAsync(
+            stableFileUri
+          );
+
+        if (!copiedFileInfo.exists) {
+          throw new Error(
+            'The selected file could not be copied into app storage. Please select it again.'
+          );
+        }
+
+        const copiedFileSize =
+          'size' in copiedFileInfo
+            ? Number(copiedFileInfo.size || 0)
+            : Number(selectedFile.size || 0);
+
+        setNewResourceFile({
+          ...selectedFile,
+          uri: stableFileUri,
+          size: copiedFileSize,
+        });
       } catch (error: any) {
+        console.error(
+          '[Library] Resource file preparation failed:',
+          error
+        );
+
         Alert.alert(
           'File Error',
           error?.message ||
-            'Failed to select the file.'
+            'Failed to prepare the selected file. Please select it again.'
         );
       }
     };
@@ -2152,6 +2513,7 @@ export default function LibraryScreen({ navigation }: any) {
 
   const handleResetCreateForm =
     () => {
+      setEditingResource(null);
       setNewTitle('');
       setNewDescription('');
       setNewThumbnail(null);
@@ -2161,98 +2523,315 @@ export default function LibraryScreen({ navigation }: any) {
       setIsCreateModalVisible(false);
     };
 
-  const handleCreateResource =
-    () => {
-      const title =
-        newTitle.trim();
+  const handleCreateResource = async () => {
+    const title = newTitle.trim();
 
-      if (!title) {
-        Alert.alert(
-          'Missing field',
-          'Please enter a title for the resource.'
+    if (!activeUnit) {
+      Alert.alert(
+        'Select a course unit',
+        'Choose one of your course units before uploading.'
+      );
+      return;
+    }
+
+    if (!title) {
+      Alert.alert(
+        'Missing title',
+        'Please enter a title for the resource.'
+      );
+      return;
+    }
+
+    if (!newResourceFile?.uri || !newResourceFile?.name) {
+      Alert.alert(
+        'Missing file',
+        'Please select a document, image, or video to upload.'
+      );
+      return;
+    }
+
+    try {
+      setIsUploading(true);
+
+      if (editingResource) {
+        await updateCourseResource(editingResource.id, {
+          title,
+          description: newDescription.trim(),
+        });
+
+        setLibraryData(previous => ({
+          ...previous,
+          Documents: previous.Documents.map(resource =>
+            resource.id === editingResource.id
+              ? {
+                  ...resource,
+                  title,
+                  description: newDescription.trim(),
+                }
+              : resource
+          ),
+          Media: previous.Media.map(resource =>
+            resource.id === editingResource.id
+              ? {
+                  ...resource,
+                  title,
+                  description: newDescription.trim(),
+                }
+              : resource
+          ),
+        }));
+
+        setSelectedItem(previous =>
+          previous?.id === editingResource.id
+            ? {
+                ...previous,
+                title,
+                description: newDescription.trim(),
+              }
+            : previous
         );
 
+        handleResetCreateForm();
+        showDownloadMessage(
+          `${title} updated successfully`,
+          2000
+        );
         return;
       }
 
-      const fileUri =
-        newResourceFile?.uri ||
-        '';
+      let fileSize = Number(newResourceFile.size || 0);
 
-      const fileName =
-        newResourceFile?.name ||
-        '';
-
-      const mimeType =
-        newResourceFile?.mimeType ||
-        '';
-
-      const video =
-        isVideoFile(
-          fileName || fileUri,
-          mimeType
+      if (!fileSize) {
+        const info = await FileSystem.getInfoAsync(
+          newResourceFile.uri
         );
+        fileSize = Number(
+          (info as any).size || 0
+        );
+      }
 
-      const category:
-        | 'Documents'
-        | 'Media' =
-        video
-          ? 'Media'
-          : 'Documents';
+      if (!fileSize) {
+        throw new Error(
+          'The selected file size could not be determined.'
+        );
+      }
 
-      const resource:
-        LibraryItem = {
-        id: `res_${Date.now()}`,
-        title,
-        author: 'You',
+      if (fileSize > 50 * 1024 * 1024) {
+        throw new Error(
+          'The maximum upload size is 50 MB.'
+        );
+      }
 
-        image:
-          newThumbnail ||
-          (video
-            ? 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=600&q=80'
-            : 'https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=600&q=80'),
+      const extension =
+        newResourceFile.name.split('.').pop()?.toLowerCase() || '';
 
-        avatar:
-          'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=150&q=80',
-
-        fileUrl:
-          newResourceFile ||
-          null,
-
-        type:
-          video
-            ? 'video'
-            : 'document',
-
-        description:
-          newDescription.trim() ||
-          (
-            newResourceFile
-              ? `Attached file: ${newResourceFile.name}`
-              : 'Custom uploaded community resource.'
-          ),
-
-        references:
-          newReferences,
+      const mimeByExtension: Record<string, string> = {
+        pdf: 'application/pdf',
+        doc: 'application/msword',
+        docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        ppt: 'application/vnd.ms-powerpoint',
+        pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        xls: 'application/vnd.ms-excel',
+        xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        txt: 'text/plain',
+        csv: 'text/csv',
+        jpg: 'image/jpeg',
+        jpeg: 'image/jpeg',
+        png: 'image/png',
+        webp: 'image/webp',
+        mp4: 'video/mp4',
+        mov: 'video/quicktime',
+        webm: 'video/webm',
       };
 
-      setLibraryData(
-        previous => ({
-          ...previous,
+      const mimeType =
+        newResourceFile.mimeType ||
+        mimeByExtension[extension] ||
+        'application/octet-stream';
 
-          [category]: [
-            resource,
-            ...(previous[
-              category
-            ] || []),
-          ],
-        })
+      await uploadCourseResource({
+        courseUnit: activeUnit,
+        title,
+        description: newDescription.trim(),
+        fileUri: newResourceFile.uri,
+        fileName: newResourceFile.name,
+        mimeType,
+        fileSize,
+        thumbnailUri: newThumbnail || undefined,
+      });
+
+      await loadUnitResources(activeUnit);
+
+      setActiveTab(
+        mimeType.startsWith('video/') ||
+        mimeType.startsWith('image/')
+          ? 'Media'
+          : 'Documents'
       );
 
-      setActiveTab(category);
-
       handleResetCreateForm();
-    };
+
+      Alert.alert(
+        'Upload complete',
+        'Your resource is now available to students in this course unit.'
+      );
+    } catch (error: any) {
+      Alert.alert(
+        editingResource ? 'Update failed' : 'Upload failed',
+        error?.response?.data?.message ||
+          error?.message ||
+          'The resource could not be uploaded.'
+      );
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleReadDocument = async (item: LibraryItem) => {
+    try {
+      if (!user?.id) {
+        throw new Error('Please sign in to read this resource.');
+      }
+
+      const downloads = await getDownloadedResources(user.id);
+      const saved = downloads.find(
+        resource => resource.resourceId === item.id
+      );
+
+      const uri = saved?.localUri || await getResourceDownloadUrl(item.id);
+      const fileName = (item.fileName || item.title).toLowerCase();
+      const isPdf =
+        (item.mimeType || '').toLowerCase() === 'application/pdf' ||
+        fileName.endsWith('.pdf');
+
+      if (isPdf) {
+        setPdfViewerTitle(item.title);
+        setPdfPage(1);
+        setPdfPageCount(0);
+        setPdfViewerUri(uri);
+        return;
+      }
+
+      Alert.alert(
+        'Document viewer',
+        'The offline reader for Word, PowerPoint, Excel and other document formats has not been added yet.'
+      );
+      return;
+    } catch (error: any) {
+      Alert.alert(
+        'Unable to read document',
+        error?.response?.data?.message ||
+          error?.message ||
+          'No compatible document viewer could open this file.'
+      );
+    }
+  };
+
+  const handleOpenResource = async (item: LibraryItem) => {
+    try {
+      const downloads = user?.id
+        ? await getDownloadedResources(user.id)
+        : [];
+      const saved = downloads.find(
+        resource => resource.resourceId === item.id
+      );
+
+      const resourceUri =
+        saved?.localUri || await getResourceDownloadUrl(item.id);
+
+      setSelectedItem({
+        ...item,
+        fileUrl: resourceUri,
+        image: item.type === 'image' ? resourceUri : item.image,
+      });
+    } catch (error: any) {
+      Alert.alert(
+        'Unable to open resource',
+        error?.response?.data?.message ||
+          error?.message ||
+          'A secure resource link could not be created.'
+      );
+    }
+  };
+
+  const openedDownloadRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const resourceId = route?.params?.openDownloadedResourceId;
+
+    if (!resourceId) {
+      openedDownloadRef.current = null;
+      return;
+    }
+
+    if (
+      !user?.id ||
+      openedDownloadRef.current === resourceId
+    ) {
+      return;
+    }
+
+    openedDownloadRef.current = resourceId;
+
+    navigation.setParams({
+      openDownloadedResourceId: undefined,
+    });
+
+    void (async () => {
+      try {
+        await syncNativeDownloads(user.id);
+        const downloads = await getDownloadedResources(user.id);
+        const saved = downloads.find(
+          item => item.resourceId === resourceId
+        );
+
+        if (!saved) {
+          showDownloadMessage(
+            'This downloaded resource is not available on this account.',
+            3500
+          );
+          return;
+        }
+
+        if (saved.type === 'audio') {
+          showDownloadMessage(
+            'Audio downloads can be played from Profile > Downloads.',
+            3500
+          );
+          return;
+        }
+
+        const localItem: LibraryItem = {
+          id: saved.resourceId,
+          title: saved.title,
+          author: 'Downloaded resource',
+          image: saved.type === 'image' ? saved.localUri : '',
+          avatar: '',
+          fileUrl: saved.localUri,
+          type: saved.type,
+          description: '',
+          courseUnit: saved.courseUnit,
+          mimeType: saved.mimeType,
+          fileName: saved.fileName,
+          fileSize: saved.fileSize,
+        };
+
+        if (saved.type === 'document') {
+          await handleReadDocument(localItem);
+        } else {
+          await handleOpenResource(localItem);
+        }
+      } catch (error: any) {
+        Alert.alert(
+          'Unable to open download',
+          error?.message || 'The downloaded resource could not be opened.'
+        );
+      }
+    })();
+  }, [
+    route?.params?.openDownloadedResourceId,
+    user?.id,
+  ]);
 
   /*
    * ---------------------------------------------------------
@@ -2285,113 +2864,105 @@ export default function LibraryScreen({ navigation }: any) {
       );
     };
 
-  const handleCommentSubmit =
-    () => {
-      if (
-        (
-          !commentText.trim() &&
-          !attachedCommentImage
-        ) ||
-        !activeCommentItemId
-      ) {
-        return;
-      }
+  const handleCommentSubmit = async () => {
+    if (!activeCommentItemId) {
+      return;
+    }
 
-      setCommentsMap(
-        previous => {
-          const comments = [
-            ...(previous[
-              activeCommentItemId
-            ] || []),
-          ];
+    const text = commentText.trim();
 
-          if (editingCommentId) {
-            return {
-              ...previous,
+    if (attachedCommentImage) {
+      Alert.alert(
+        'Image comments not available yet',
+        'Image attachments are not saved to the server yet. Remove the attachment and send a text comment instead.'
+      );
+      return;
+    }
 
-              [activeCommentItemId]:
-                updateCommentTree(
-                  comments,
-                  editingCommentId,
-                  comment => ({
-                    ...comment,
-                    text:
-                      commentText.trim(),
-                    image:
-                      attachedCommentImage ??
-                      comment.image,
-                  })
-                ),
-            };
+    if (!text) {
+      return;
+    }
+
+    const resourceId = activeCommentItemId;
+
+    try {
+      if (editingCommentId) {
+        await updateResourceComment(
+          resourceId,
+          editingCommentId,
+          text
+        );
+
+        setCommentsMap(previous => ({
+          ...previous,
+          [resourceId]: updateCommentTree(
+            previous[resourceId] || [],
+            editingCommentId,
+            comment => ({
+              ...comment,
+              text,
+            })
+          ),
+        }));
+      } else {
+        const created = await createResourceComment(
+          resourceId,
+          {
+            text,
+            ...(replyingToCommentId
+              ? { parentCommentId: replyingToCommentId }
+              : {}),
           }
+        );
+
+        const mapCreatedComment = (
+          comment: ResourceCommentDto
+        ): CommentItem => ({
+          id: comment.id,
+          author:
+            comment.author ||
+            comment.username ||
+            'Student',
+          authorId: comment.authorId,
+          avatar: comment.avatar || '',
+          text: comment.text,
+          isOwn: comment.authorId === user?.id,
+          replies: (comment.replies || []).map(
+            mapCreatedComment
+          ),
+        });
+
+        const newComment = mapCreatedComment(created);
+
+        setCommentsMap(previous => {
+          const existing = previous[resourceId] || [];
 
           if (replyingToCommentId) {
             return {
               ...previous,
-
-              [activeCommentItemId]:
-                updateCommentTree(
-                  comments,
-                  replyingToCommentId,
-                  comment => ({
-                    ...comment,
-
-                    replies: [
-                      ...(comment.replies ||
-                        []),
-
-                      {
-                        id: `r_${Date.now()}`,
-
-                        author: 'You',
-
-                        avatar:
-                          'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=150&q=80',
-
-                        text:
-                          commentText.trim(),
-
-                        image:
-                          attachedCommentImage,
-
-                        isOwn: true,
-
-                        replies: [],
-                      },
-                    ],
-                  })
-                ),
+              [resourceId]: updateCommentTree(
+                existing,
+                replyingToCommentId,
+                parent => ({
+                  ...parent,
+                  replies: [
+                    ...(parent.replies || []),
+                    newComment,
+                  ],
+                })
+              ),
             };
           }
 
           return {
             ...previous,
-
-            [activeCommentItemId]: [
-              {
-                id: `c_${Date.now()}`,
-
-                author: 'You',
-
-                avatar:
-                  'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=150&q=80',
-
-                text:
-                  commentText.trim(),
-
-                image:
-                  attachedCommentImage,
-
-                isOwn: true,
-
-                replies: [],
-              },
-
-              ...comments,
+            [resourceId]: [
+              newComment,
+              ...existing,
             ],
           };
-        }
-      );
+        });
+      }
 
       setCommentText('');
       setAttachedCommentImage(null);
@@ -2399,12 +2970,21 @@ export default function LibraryScreen({ navigation }: any) {
       setReplyingToCommentId(null);
 
       /*
-       * Do not dismiss the keyboard after sending.
-       *
-       * Keeping the keyboard open makes it possible to
-       * immediately continue the conversation.
+       * Keep the keyboard open after sending so the
+       * conversation can continue without interruption.
        */
-    };
+    } catch (error) {
+      console.error(
+        'Unable to save resource comment:',
+        error
+      );
+
+      Alert.alert(
+        'Comment not saved',
+        'Your comment could not be saved. Please check your connection and try again.'
+      );
+    }
+  };
 
   /*
    * ---------------------------------------------------------
@@ -2432,6 +3012,18 @@ export default function LibraryScreen({ navigation }: any) {
         const isOwn =
           comment.isOwn ||
           comment.author === 'You';
+
+        const authorId =
+          comment.authorId ||
+          (isOwn ? user?.id : undefined);
+
+        const authorName = isOwn
+          ? user?.displayName || user?.username || comment.author
+          : comment.author;
+
+        const authorAvatar = isOwn
+          ? user?.avatarUrl
+          : comment.avatar;
 
         return (
           <View
@@ -2461,30 +3053,68 @@ export default function LibraryScreen({ navigation }: any) {
                 styles.commentItemContainer
               }
             >
-              <View
-                style={
-                  styles.commentAuthorTopRow
-                }
-              >
-                <Image
-                  source={{
-                    uri: comment.avatar,
-                  }}
-                  style={
-                    nested
-                      ? styles.replyAuthorAvatar
-                      : styles.commentAuthorAvatar
+              <TouchableOpacity
+                activeOpacity={authorId ? 0.75 : 1}
+                disabled={!authorId}
+                onPress={() => {
+                  if (authorId) {
+                    navigation.navigate('UserProfile', {
+                      userId: authorId,
+                    });
                   }
-                />
+                }}
+                accessibilityRole={authorId ? 'button' : undefined}
+                accessibilityLabel={
+                  authorId
+                    ? `View ${authorName}'s profile`
+                    : authorName
+                }
+                style={styles.commentAuthorTopRow}
+              >
+                {authorAvatar ? (
+                  <AuthenticatedImage
+                    uri={authorAvatar}
+                    style={
+                      nested
+                        ? styles.replyAuthorAvatar
+                        : styles.commentAuthorAvatar
+                    }
+                    resizeMode="cover"
+                    accessibilityLabel={`${authorName}'s profile photo`}
+                  />
+                ) : (
+                  <View
+                    style={[
+                      nested
+                        ? styles.replyAuthorAvatar
+                        : styles.commentAuthorAvatar,
+                      styles.commentAvatarFallback,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.commentAvatarInitial,
+                        nested && styles.replyAvatarInitial,
+                      ]}
+                    >
+                      {(authorName || 'S')
+                        .trim()
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map(part => part.charAt(0).toUpperCase())
+                        .join('')}
+                    </Text>
+                  </View>
+                )}
 
                 <Text
-                  style={
-                    styles.commentAuthorName
-                  }
+                  style={styles.commentAuthorName}
+                  numberOfLines={1}
                 >
-                  {comment.author}
+                  {authorName}
                 </Text>
-              </View>
+              </TouchableOpacity>
 
               <View
                 style={
@@ -2707,6 +3337,66 @@ export default function LibraryScreen({ navigation }: any) {
           })}
         </View>
 
+        {academicUnits.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{
+              paddingHorizontal: 16,
+              paddingVertical: 10,
+              gap: 8,
+            }}
+          >
+            {academicUnits.map(unit => {
+              const selected = activeUnit === unit;
+
+              return (
+                <TouchableOpacity
+                  key={unit}
+                  onPress={async () => {
+                    if (unit === activeUnit) return;
+
+                    setActiveUnit(unit);
+                    setSubmittedQuery('');
+                    setSearchQuery('');
+
+                    try {
+                      await updateActiveUnit(unit);
+                    } catch (error: any) {
+                      Alert.alert(
+                        'Unit update failed',
+                        error?.response?.data?.message ||
+                          'The active course unit could not be updated.'
+                      );
+                    }
+                  }}
+                  style={{
+                    paddingHorizontal: 14,
+                    paddingVertical: 9,
+                    borderRadius: 20,
+                    backgroundColor: selected
+                      ? PRIMARY_COLOR
+                      : '#FFFFFF',
+                    borderWidth: 1,
+                    borderColor: selected
+                      ? PRIMARY_COLOR
+                      : '#D5E3D7',
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: selected ? '#FFFFFF' : colors.textPrimary,
+                      fontWeight: selected ? '700' : '500',
+                    }}
+                  >
+                    {unit}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        ) : null}
+
         {/* -------------------------------------------------
             LIBRARY CONTENT
         ------------------------------------------------- */}
@@ -2736,7 +3426,13 @@ export default function LibraryScreen({ navigation }: any) {
           }
           keyboardShouldPersistTaps="handled"
         >
-          {filteredItems.length ? (
+          {libraryLoading ? (
+            <View style={{ padding: 28, alignItems: 'center' }}>
+              <Text style={{ color: colors.textSecondary }}>
+                Loading course resources...
+              </Text>
+            </View>
+          ) : filteredItems.length ? (
             filteredItems.map(
               item => {
                 const commentCount =
@@ -2756,9 +3452,7 @@ export default function LibraryScreen({ navigation }: any) {
                       styles.card
                     }
                     onPress={() =>
-                      setSelectedItem(
-                        item
-                      )
+                      handleOpenResource(item)
                     }
                   >
                     <View
@@ -2766,13 +3460,9 @@ export default function LibraryScreen({ navigation }: any) {
                         styles.cardHeader
                       }
                     >
-                      <Image
-                        source={{
-                          uri: item.avatar,
-                        }}
-                        style={
-                          styles.avatar
-                        }
+                      <AuthenticatedImage
+                        uri={item.avatar}
+                        style={styles.avatar}
                       />
 
                       <View
@@ -2799,6 +3489,29 @@ export default function LibraryScreen({ navigation }: any) {
                           {item.author}
                         </Text>
                       </View>
+
+                      {user?.id &&
+                      item.uploadedById === user.id ? (
+                        <TouchableOpacity
+                          onPress={event => {
+                            event.stopPropagation();
+                            handleResourceOptions(item);
+                          }}
+                          hitSlop={{
+                            top: 10,
+                            bottom: 10,
+                            left: 10,
+                            right: 10,
+                          }}
+                          style={{ padding: 8 }}
+                        >
+                          <Feather
+                            name="more-vertical"
+                            size={20}
+                            color={colors.textPrimary}
+                          />
+                        </TouchableOpacity>
+                      ) : null}
                     </View>
 
                     <View
@@ -2806,14 +3519,14 @@ export default function LibraryScreen({ navigation }: any) {
                         styles.imageContainer
                       }
                     >
-                      <Image
-                        source={{
-                          uri: item.image,
-                        }}
-                        style={
-                          styles.cardImage
-                        }
-                      />
+                      {item.image?.trim() ? (
+                        <Image
+                          source={{ uri: item.image }}
+                          style={styles.cardImage}
+                        />
+                      ) : (
+                        <View style={styles.cardImage} />
+                      )}
 
                       {isVideoItem ? (
                         <View
@@ -2856,18 +3569,16 @@ export default function LibraryScreen({ navigation }: any) {
                           onPress={event => {
                             event.stopPropagation();
 
-                            handleDownload(
-                              item.title,
-                              item.fileUrl,
-                              item.image
-                            );
+                            handleDownload(item);
                           }}
                         >
                           <Feather
-                            name="download"
+                            name={downloadedResourceIds.has(item.id) ? "check-circle" : "download"}
                             size={18}
                             color={
-                              colors.textPrimary
+                              downloadedResourceIds.has(item.id)
+                                ? colors.primary
+                                : colors.textPrimary
                             }
                           />
                         </TouchableOpacity>
@@ -3042,7 +3753,7 @@ export default function LibraryScreen({ navigation }: any) {
                   styles.createModalHeaderTitle
                 }
               >
-                Upload Resource
+                {editingResource ? 'Edit Resource' : 'Upload Resource'}
               </Text>
 
               <TouchableOpacity
@@ -3094,6 +3805,8 @@ export default function LibraryScreen({ navigation }: any) {
                 }
               />
 
+              {!editingResource ? (
+                <>
               <Text
                 style={
                   styles.fieldLabel
@@ -3181,6 +3894,9 @@ export default function LibraryScreen({ navigation }: any) {
                 </Text>
               </TouchableOpacity>
 
+                </>
+              ) : null}
+
               <Text
                 style={
                   styles.fieldLabel
@@ -3207,6 +3923,8 @@ export default function LibraryScreen({ navigation }: any) {
                 multiline
               />
 
+              {!editingResource ? (
+                <>
               <Text
                 style={
                   styles.fieldLabel
@@ -3307,6 +4025,8 @@ export default function LibraryScreen({ navigation }: any) {
                   )}
                 </View>
               ) : null}
+                </>
+              ) : null}
             </ScrollView>
 
             <View
@@ -3340,19 +4060,21 @@ export default function LibraryScreen({ navigation }: any) {
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={
-                  styles.createButton
-                }
-                onPress={
-                  handleCreateResource
-                }
+                onPress={handleCreateResource}
+                disabled={isUploading}
+                style={[
+                  styles.createButton,
+                  isUploading && { opacity: 0.6 },
+                ]}
               >
                 <Text
                   style={
                     styles.createButtonText
                   }
                 >
-                  Create
+                  {isUploading
+                    ? (editingResource ? 'Saving...' : 'Uploading...')
+                    : (editingResource ? 'Edit' : 'Create')}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -3688,14 +4410,14 @@ export default function LibraryScreen({ navigation }: any) {
                     </TouchableOpacity>
                   </View>
                 ) : (
-                  <Image
-                    source={{
-                      uri: selectedItem.image,
-                    }}
-                    style={
-                      styles.modalImage
-                    }
-                  />
+                  selectedItem.image?.trim() ? (
+                    <Image
+                      source={{ uri: selectedItem.image }}
+                      style={styles.modalImage}
+                    />
+                  ) : (
+                    <View style={styles.modalImage} />
+                  )
                 )}
 
                 {!isFullscreen ? (
@@ -3710,40 +4432,35 @@ export default function LibraryScreen({ navigation }: any) {
                       }
                     </Text>
 
-                    <View
-                      style={
-                        styles.modalAuthorContainer
-                      }
-                    >
-                      <Image
-                        source={{
-                          uri: selectedItem.avatar,
-                        }}
-                        style={
-                          styles.modalAvatar
+                    <TouchableOpacity
+                      style={styles.modalAuthorContainer}
+                      activeOpacity={0.75}
+                      disabled={!selectedItem.uploadedById}
+                      onPress={() => {
+                        if (selectedItem.uploadedById) {
+                          setSelectedItem(null);
+                          navigation.navigate('UserProfile', {
+                            userId: selectedItem.uploadedById,
+                          });
                         }
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`View ${selectedItem.author}'s profile`}
+                    >
+                      <AuthenticatedImage
+                        uri={selectedItem.avatar}
+                        style={styles.modalAvatar}
                       />
 
                       <View>
-                        <Text
-                          style={
-                            styles.modalAuthorLabel
-                          }
-                        >
+                        <Text style={styles.modalAuthorLabel}>
                           Author / Presenter
                         </Text>
-
-                        <Text
-                          style={
-                            styles.modalAuthorName
-                          }
-                        >
-                          {
-                            selectedItem.author
-                          }
+                        <Text style={styles.modalAuthorName}>
+                          {selectedItem.author}
                         </Text>
                       </View>
-                    </View>
+                    </TouchableOpacity>
 
                     <View
                       style={
@@ -3822,40 +4539,163 @@ export default function LibraryScreen({ navigation }: any) {
                       </View>
                     ) : null}
 
-                    <TouchableOpacity
-                      style={
-                        styles.modalDownloadButton
-                      }
-                      onPress={() =>
-                        handleDownload(
-                          selectedItem.title,
-                          selectedItem.fileUrl,
-                          selectedItem.image
-                        )
-                      }
-                    >
-                      <Feather
-                        name="download"
-                        size={18}
-                        color="#FFFFFF"
-                        style={{
-                          marginRight: 8,
-                        }}
-                      />
-
-                      <Text
-                        style={
-                          styles.modalDownloadButtonText
-                        }
+                    {selectedItem.type === 'document' ? (
+                      <TouchableOpacity
+                        style={styles.modalDownloadButton}
+                        onPress={() => handleReadDocument(selectedItem)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Read ${selectedItem.title}`}
                       >
-                        Download Material
-                      </Text>
-                    </TouchableOpacity>
+                        <Feather
+                          name="book-open"
+                          size={18}
+                          color="#FFFFFF"
+                          style={{ marginRight: 8 }}
+                        />
+                        <Text style={styles.modalDownloadButtonText}>
+                          Read {selectedItem.title}
+                        </Text>
+                      </TouchableOpacity>
+                    ) : selectedItem.type === 'image' ? (
+                      <TouchableOpacity
+                        style={styles.modalDownloadButton}
+                        onPress={() => handleDownload(selectedItem)}
+                      >
+                        <Feather
+                          name={downloadedResourceIds.has(selectedItem.id)
+                            ? 'check-circle'
+                            : 'download'}
+                          size={18}
+                          color="#FFFFFF"
+                          style={{ marginRight: 8 }}
+                        />
+                        <Text style={styles.modalDownloadButtonText}>
+                          {downloadedResourceIds.has(selectedItem.id)
+                            ? 'Available Offline'
+                            : 'Download Image'}
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
                   </>
                 ) : null}
               </ScrollView>
             </View>
           ) : null}
+        </Modal>
+
+        {/* -------------------------------------------------
+            FULL-SCREEN PDF READER
+        ------------------------------------------------- */}
+        <Modal
+          visible={pdfViewerUri !== null}
+          animationType="slide"
+          presentationStyle="fullScreen"
+          onRequestClose={() => setPdfViewerUri(null)}
+        >
+          <View style={{
+            flex: 1,
+            backgroundColor: '#111111',
+            paddingTop: insets.top,
+            paddingBottom: insets.bottom,
+          }}>
+            <View style={{
+              minHeight: 54,
+              paddingHorizontal: 14,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: '#1B1B1B',
+            }}>
+              <TouchableOpacity
+                onPress={() => setPdfViewerUri(null)}
+                style={{ padding: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel="Close PDF reader"
+              >
+                <Feather name="arrow-left" size={23} color="#FFFFFF" />
+              </TouchableOpacity>
+
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: '#FFFFFF',
+                  fontSize: 15,
+                  fontWeight: '700',
+                  flex: 1,
+                  marginHorizontal: 12,
+                }}
+              >
+                {pdfViewerTitle}
+              </Text>
+
+              <Text style={{ color: '#FFFFFF', fontSize: 12 }}>
+                {pdfPageCount ? `${pdfPage}/${pdfPageCount}` : ''}
+              </Text>
+            </View>
+
+            {pdfViewerUri ? (
+              <Pdf
+                ref={pdfRef}
+                source={{ uri: pdfViewerUri, cache: false }}
+                style={{ flex: 1, width: '100%' }}
+                trustAllCerts={false}
+                fitPolicy={0}
+                minScale={1}
+                maxScale={4}
+                enableDoubleTapZoom
+                enableAntialiasing
+                onLoadComplete={(numberOfPages: number) => {
+                  setPdfPageCount(numberOfPages);
+                  setPdfPage(1);
+                }}
+                onPageChanged={(page: number, numberOfPages: number) => {
+                  setPdfPage(page);
+                  setPdfPageCount(numberOfPages);
+                }}
+                onError={(error: any) => {
+                  Alert.alert(
+                    'Unable to open PDF',
+                    error?.message ||
+                      'The PDF could not be read. Check the file and try again.'
+                  );
+                }}
+              />
+            ) : null}
+
+            <View style={{
+              minHeight: 54,
+              paddingHorizontal: 22,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: '#1B1B1B',
+            }}>
+              <TouchableOpacity
+                onPress={() => pdfRef.current?.setPage(Math.max(1, pdfPage - 1))}
+                disabled={pdfPage <= 1}
+                style={{ padding: 10, opacity: pdfPage <= 1 ? 0.35 : 1 }}
+              >
+                <Feather name="chevron-left" size={24} color="#FFFFFF" />
+              </TouchableOpacity>
+
+              <Text style={{ color: '#FFFFFF', fontSize: 13 }}>
+                Page {pdfPage} of {pdfPageCount || '…'}
+              </Text>
+
+              <TouchableOpacity
+                onPress={() => pdfRef.current?.setPage(
+                  Math.min(pdfPageCount, pdfPage + 1)
+                )}
+                disabled={!pdfPageCount || pdfPage >= pdfPageCount}
+                style={{
+                  padding: 10,
+                  opacity: !pdfPageCount || pdfPage >= pdfPageCount ? 0.35 : 1,
+                }}
+              >
+                <Feather name="chevron-right" size={24} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+          </View>
         </Modal>
 
         {/* -------------------------------------------------
@@ -4000,20 +4840,63 @@ export default function LibraryScreen({ navigation }: any) {
                   renderComment
                 }
                 keyboardShouldPersistTaps="handled"
+                ListHeaderComponent={
+                  commentsLoadError ? (
+                    <View
+                      style={{
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        paddingHorizontal: 24,
+                        paddingVertical: 28,
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.emptyCommentsText,
+                          { textAlign: 'center' },
+                        ]}
+                      >
+                        Oops! Could not load comments, please check your Internet connection.
+                      </Text>
+
+                      <TouchableOpacity
+                        onPress={() =>
+                          setCommentsRetryToken(
+                            previous => previous + 1
+                          )
+                        }
+                        style={{ padding: 14 }}
+                        accessibilityRole="button"
+                        accessibilityLabel="Retry loading comments"
+                      >
+                        <Text
+                          style={{
+                            color: PRIMARY_COLOR,
+                            fontWeight: '600',
+                          }}
+                        >
+                          Try again
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  ) : null
+                }
                 ListEmptyComponent={
-                  <View
-                    style={
-                      styles.emptyCommentsContainer
-                    }
-                  >
-                    <Text
+                  !commentsLoadError ? (
+                    <View
                       style={
-                        styles.emptyCommentsText
+                        styles.emptyCommentsContainer
                       }
                     >
-                      No comments yet. Start the conversation!
-                    </Text>
-                  </View>
+                      <Text
+                        style={
+                          styles.emptyCommentsText
+                        }
+                      >
+                        No comments yet. Start the conversation!
+                      </Text>
+                    </View>
+                  ) : null
                 }
               />
 
@@ -4280,20 +5163,37 @@ export default function LibraryScreen({ navigation }: any) {
                         return;
                       }
 
-                      setCommentsMap(
-                        previous => ({
-                          ...previous,
+                      const resourceId =
+                        activeCommentItemId;
 
-                          [activeCommentItemId]:
-                            updateCommentTree(
-                              previous[
-                                activeCommentItemId
-                              ] || [],
-                              selectedCommentForOptions.id,
+                      const commentId =
+                        selectedCommentForOptions.id;
+
+                      deleteResourceComment(
+                        resourceId,
+                        commentId
+                      )
+                        .then(() => {
+                          setCommentsMap(previous => ({
+                            ...previous,
+                            [resourceId]: updateCommentTree(
+                              previous[resourceId] || [],
+                              commentId,
                               () => null
                             ),
+                          }));
                         })
-                      );
+                        .catch(error => {
+                          console.error(
+                            'Unable to delete resource comment:',
+                            error
+                          );
+
+                          Alert.alert(
+                            'Comment not deleted',
+                            'The comment could not be deleted. Please try again.'
+                          );
+                        });
                     }}
                   >
                     <Text
@@ -5254,6 +6154,21 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     marginRight: 8,
     backgroundColor: '#CCC',
+  },
+
+  commentAvatarFallback: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  commentAvatarInitial: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+
+  replyAvatarInitial: {
+    fontSize: 10,
   },
 
   commentAuthorName: {

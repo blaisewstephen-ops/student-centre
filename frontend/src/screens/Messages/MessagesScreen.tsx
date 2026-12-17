@@ -1,8 +1,10 @@
 // src/screens/Messages/MessagesScreen.tsx
 import React, { useCallback, useEffect, useState, useRef } from 'react';
+import NetInfo from '@react-native-community/netinfo';
 import {
   View,
   Text,
+  Image,
   FlatList,
   TouchableOpacity,
   StyleSheet,
@@ -23,10 +25,51 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../theme/colors';
 import { RootStackParamList } from '../../navigation/types';
-import { Conversation } from '../../types/models';
+import { Conversation, Message } from '../../types/models';
 import { fetchMyConversations } from '../../services/conversation.service';
+import { fetchAllMessages, normalizeMessage } from '../../services/message.service';
+import {
+  getCachedConversations,
+  saveCachedConversations,
+  getCachedMessages,
+  replaceCachedMessages,
+  reconcileCachedMessages,
+  syncCachedMessage,
+} from '../../services/chat-cache.service';
+import {
+  cacheChatMedia,
+} from '../../services/chat-media-cache.service';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
+import { flushPendingMessageDeletes } from '../../services/message-delete-queue.service';
+import AuthenticatedImage from '../../components/common/AuthenticatedImage';
+
+type ConversationAvatarProps = {
+  uri: string;
+  accessibilityLabel: string;
+  cacheUserId?: string;
+};
+
+function ConversationAvatar({
+  uri,
+  accessibilityLabel,
+  cacheUserId,
+}: ConversationAvatarProps) {
+  const [imageFailed, setImageFailed] = useState(false);
+
+  if (imageFailed) return null;
+
+  return (
+    <AuthenticatedImage
+      uri={uri}
+      cacheUserId={cacheUserId}
+      style={styles.avatarImageOverlay}
+      resizeMode="cover"
+      accessibilityLabel={accessibilityLabel}
+      onError={() => setImageFailed(true)}
+    />
+  );
+}
 
 type NavProp = NativeStackNavigationProp<RootStackParamList, 'MainTabs'>;
 type TabType = 'individuals' | 'groups' | 'unread';
@@ -34,7 +77,7 @@ type TabType = 'individuals' | 'groups' | 'unread';
 export default function MessagesScreen() {
   const navigation = useNavigation<NavProp>();
   const { user } = useAuth();
-  const { socket } = useSocket();
+  const { socket, isConnected } = useSocket();
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -46,26 +89,158 @@ export default function MessagesScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [submittedQuery, setSubmittedQuery] = useState('');
   const inputRef = useRef<TextInput>(null);
+  const hydratedUserIdRef = useRef<string | null>(null);
+  const loadRequestIdRef = useRef(0);
+  const backgroundSyncRequestIdRef = useRef(0);
+  const isMessagesScreenFocusedRef = useRef(false);
   
   const searchBarWidth = useSharedValue(0);
   const backButtonOpacity = useSharedValue(1);
 
-  const loadConversations = useCallback(async (isRefresh = false) => {
-    if (isRefresh) setIsRefreshing(true);
-    try {
-      const data = await fetchMyConversations();
-      setConversations(data);
-    } catch (error) {
-      console.warn('[Messages] Failed to load conversations:', error);
-    } finally {
+  const loadConversations = useCallback(async (isRefresh = false, refreshHistories = false) => {
+    const userId = user?.id;
+    const requestId = ++loadRequestIdRef.current;
+
+    if (!userId) {
+      hydratedUserIdRef.current = null;
+      setConversations([]);
       setIsLoading(false);
       setIsRefreshing(false);
+      return;
     }
-  }, []);
+
+    if (isRefresh) setIsRefreshing(true);
+
+    try {
+      // Restore this account's saved list before waiting for the network.
+      if (hydratedUserIdRef.current !== userId) {
+        setConversations([]);
+        setIsLoading(true);
+
+        const cached = await getCachedConversations(userId);
+
+        if (requestId !== loadRequestIdRef.current) return;
+        if (cached !== null) {
+          setConversations(cached);
+          setIsLoading(false);
+        }
+
+        hydratedUserIdRef.current = userId;
+      }
+
+      const data = await fetchMyConversations();
+
+      // Ignore stale requests, including responses from a previous account.
+      if (requestId !== loadRequestIdRef.current) return;
+
+      setConversations(data);
+      void saveCachedConversations(userId, data);
+
+      // Preload missing histories without blocking the list. Download media
+      // in the background only over Wi-Fi; message history can still sync on mobile.
+      const syncRequestId = ++backgroundSyncRequestIdRef.current;
+
+      void (async () => {
+        for (const conversation of data) {
+          if (
+            !isMessagesScreenFocusedRef.current ||
+            syncRequestId !== backgroundSyncRequestIdRef.current
+          ) {
+            return;
+          }
+
+          try {
+            let history = await getCachedMessages(userId, conversation.id);
+
+            if (
+              !isMessagesScreenFocusedRef.current ||
+              syncRequestId !== backgroundSyncRequestIdRef.current
+            ) {
+              return;
+            }
+
+            if (history === null || refreshHistories) {
+              const syncStartedAt = Date.now();
+              const serverHistory = await fetchAllMessages(conversation.id);
+
+              if (
+                !isMessagesScreenFocusedRef.current ||
+                syncRequestId !== backgroundSyncRequestIdRef.current
+              ) {
+                return;
+              }
+
+              history = await reconcileCachedMessages(
+                userId,
+                conversation.id,
+                serverHistory,
+                syncStartedAt
+              );
+            }
+
+            if (history === null) continue;
+
+            // Scan cached and newly fetched messages alike. Recheck Wi-Fi
+            // before every file so a network change stops further downloads.
+            for (const message of history) {
+              if (
+                !isMessagesScreenFocusedRef.current ||
+                syncRequestId !== backgroundSyncRequestIdRef.current
+              ) {
+                return;
+              }
+
+              const rawMediaUrl = message.attachmentUrl || message.mediaUrl;
+              if (!rawMediaUrl || message.isDeleted) continue;
+
+              const network = await NetInfo.fetch();
+
+              if (
+                !isMessagesScreenFocusedRef.current ||
+                syncRequestId !== backgroundSyncRequestIdRef.current
+              ) {
+                return;
+              }
+
+              if (network.type !== 'wifi' || network.isConnected !== true) {
+                return;
+              }
+
+              await cacheChatMedia(userId, rawMediaUrl, {
+                fileName: message.attachmentName,
+                mimeType: message.attachmentMimeType,
+              });
+            }
+          } catch (error) {
+            console.warn(
+              '[Messages] Could not preload conversation history or media:',
+              conversation.id,
+              error
+            );
+          }
+        }
+      })();
+    } catch (error) {
+      if (requestId === loadRequestIdRef.current) {
+        console.warn('[Messages] Failed to load conversations:', error);
+      }
+    } finally {
+      if (requestId === loadRequestIdRef.current) {
+        setIsLoading(false);
+        setIsRefreshing(false);
+      }
+    }
+  }, [user?.id]);
 
   useFocusEffect(
     useCallback(() => {
-      loadConversations();
+      isMessagesScreenFocusedRef.current = true;
+      loadConversations(false, true);
+
+      return () => {
+        isMessagesScreenFocusedRef.current = false;
+        backgroundSyncRequestIdRef.current += 1;
+      };
     }, [loadConversations])
   );
 
@@ -81,6 +256,44 @@ export default function MessagesScreen() {
       socket.off('message:new', handleNewMessage);
     };
   }, [socket, loadConversations]);
+
+  useEffect(() => {
+    const userId = typeof user?.id === 'string' ? user.id : '';
+    if (!socket || !isConnected || !userId) return;
+    void flushPendingMessageDeletes(userId, socket);
+  }, [socket, isConnected, user?.id]);
+
+  useEffect(() => {
+    const userId = typeof user?.id === 'string' ? user.id : '';
+    if (!socket || userId.length === 0) return;
+
+    function handleMessageSync(payload: {
+      type: 'upsert' | 'deleted';
+      conversationId: string;
+      message?: Message;
+      messageId?: string;
+    }) {
+      if (!payload?.conversationId) return;
+
+      if (payload.type === 'upsert' && payload.message) {
+        void syncCachedMessage(userId, payload.conversationId, {
+          type: 'upsert',
+          message: normalizeMessage(payload.message),
+        });
+      } else if (payload.type === 'deleted' && payload.messageId) {
+        void syncCachedMessage(userId, payload.conversationId, {
+          type: 'deleted',
+          messageId: payload.messageId,
+        });
+        loadConversations();
+      }
+    }
+
+    socket.on('message:sync', handleMessageSync);
+    return () => {
+      socket.off('message:sync', handleMessageSync);
+    };
+  }, [socket, user?.id, loadConversations]);
 
   const openSearch = () => {
     setIsSearchOpen(true);
@@ -142,6 +355,21 @@ export default function MessagesScreen() {
   function getLastMessagePreview(conversation: Conversation): string {
     if (!conversation.lastMessage) return 'No messages yet';
     if (conversation.lastMessage.isDeleted) return 'This message was deleted';
+
+    if (conversation.lastMessage.attachmentType === 'audio') {
+      const sender = conversation.lastMessage.sender;
+      if (sender?.id === user?.id) return 'You sent a voice note';
+
+      const otherParticipant = getOtherParticipant(conversation);
+      const senderName =
+        sender?.displayName ||
+        otherParticipant?.displayName ||
+        getDisplayName(conversation);
+      const firstName = senderName.trim().split(/\s+/)[0];
+
+      return `${firstName} sent a voice note`;
+    }
+
     return conversation.lastMessage.content || 'Sent an attachment';
   }
 
@@ -204,6 +432,13 @@ export default function MessagesScreen() {
               {getDisplayName(item).charAt(0).toUpperCase()}
             </Text>
           </View>
+          {other?.avatarUrl ? (
+            <ConversationAvatar
+              uri={other.avatarUrl}
+              cacheUserId={user?.id}
+              accessibilityLabel={`${getDisplayName(item)} profile photo`}
+            />
+          ) : null}
           {isOnline && <View style={styles.onlineDot} />}
         </View>
 
@@ -351,7 +586,7 @@ export default function MessagesScreen() {
             refreshControl={
               <RefreshControl
                 refreshing={isRefreshing}
-                onRefresh={() => loadConversations(true)}
+                onRefresh={() => loadConversations(true, true)}
                 tintColor={colors.primary}
               />
             }
@@ -467,6 +702,19 @@ const styles = StyleSheet.create({
   },
   avatarContainer: {
     marginRight: 12,
+  },
+  avatarImage: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+  },
+  avatarImageOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
   },
   avatarPlaceholder: {
     width: 52,

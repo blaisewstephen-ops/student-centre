@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { getCode } from 'country-list';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -14,14 +15,32 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../theme/colors';
 import { useAuth } from '../../context/AuthContext';
+import type { InstitutionCategory } from '../../types/models';
 import {
   AcademicProfileDraft,
   completeAcademicProfile,
   lookupCourseCode,
+  listAcademicInstitutions,
+  listAcademicProgrammeOfferings,
+  listAcademicCourseUnits,
+  AcademicInstitutionOption,
+  AcademicProgrammeOfferingOption,
+  AcademicCatalogueCourseUnit,
 } from '../../services/academic-profile.service';
 
 const LEVELS = ['Undergraduate', 'Postgraduate', 'Diploma', 'Certificate', 'Other'];
 const YEARS = ['Year 1', 'Year 2', 'Year 3', 'Year 4', 'Year 5', 'Year 6', 'Other'];
+
+const INSTITUTION_CATEGORIES: { value: InstitutionCategory; label: string }[] = [
+  { value: 'university', label: 'University' },
+  { value: 'college', label: 'College' },
+  { value: 'polytechnic', label: 'Polytechnic' },
+  { value: 'national_polytechnic', label: 'National Polytechnic' },
+  { value: 'tvet', label: 'TVET institution' },
+  { value: 'vocational', label: 'Vocational institution' },
+  { value: 'specialized', label: 'Specialized institution' },
+  { value: 'other', label: 'Other' },
+];
 
 const emptyDraft: AcademicProfileDraft = {
   country: '',
@@ -47,19 +66,45 @@ export default function OnboardingScreen() {
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState(0);
   const [draft, setDraft] = useState<AcademicProfileDraft>(emptyDraft);
+  const [institutionCategory, setInstitutionCategory] = useState<InstitutionCategory | ''>('');
+  const [subjectCombinationInput, setSubjectCombinationInput] = useState('');
   const [otherLevel, setOtherLevel] = useState('');
   const [otherYear, setOtherYear] = useState('');
   const [courseCode, setCourseCode] = useState('');
-  const [unitInput, setUnitInput] = useState('');
+  const [unitFullNameInput, setUnitFullNameInput] = useState('');
+  const [unitCourseCodeInput, setUnitCourseCodeInput] = useState('');
   const [activeUnitCategory, setActiveUnitCategory] = useState<UnitCategory>('mainUnits');
   const [isLookingUp, setIsLookingUp] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [lookupMessage, setLookupMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [institutionId, setInstitutionId] = useState<string | undefined>();
+  const [programmeOfferingId, setProgrammeOfferingId] = useState<string | undefined>();
+  const [institutionResults, setInstitutionResults] = useState<AcademicInstitutionOption[]>([]);
+  const [offeringResults, setOfferingResults] = useState<AcademicProgrammeOfferingOption[]>([]);
+  const [catalogueUnits, setCatalogueUnits] = useState<AcademicCatalogueCourseUnit[]>([]);
+  const [isSearchingInstitutions, setIsSearchingInstitutions] = useState(false);
+  const [isSearchingOfferings, setIsSearchingOfferings] = useState(false);
+  const [isLoadingCatalogueUnits, setIsLoadingCatalogueUnits] = useState(false);
+  const [catalogueMessage, setCatalogueMessage] = useState('');
+  const [institutionCatalogueMessage, setInstitutionCatalogueMessage] = useState('');
   const firstName = user?.displayName?.trim().split(/\s+/)[0] || user?.username || 'there';
 
   const levelValue = draft.levelOfStudy === 'Other' ? otherLevel.trim() : draft.levelOfStudy;
   const yearValue = draft.yearOfStudy === 'Other' ? otherYear.trim() : draft.yearOfStudy;
+  const isEducation = /\beducation(al)?\b/i.test(draft.program);
+  const subjectCombinationValues = useMemo(() => {
+    const seen = new Set<string>();
+    return subjectCombinationInput
+      .split(/[\n,]/)
+      .map((value) => value.trim())
+      .filter((value) => {
+        const key = value.toLocaleLowerCase();
+        if (!value || value.length > 60 || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  }, [subjectCombinationInput]);
   const allUnits = useMemo(
     () => [...draft.mainUnits, ...draft.commonUnits, ...draft.otherUnits],
     [draft.mainUnits, draft.commonUnits, draft.otherUnits]
@@ -70,10 +115,128 @@ export default function OnboardingScreen() {
     setErrorMessage('');
   }
 
+  async function searchInstitutions() {
+    const countryCode = getCode(draft.country.trim());
+    if (!countryCode) {
+      setInstitutionCatalogueMessage('Enter a recognized country name to search the catalogue. Manual entry is still available.');
+      setInstitutionResults([]);
+      return;
+    }
+    if (!draft.institution.trim()) {
+      setInstitutionCatalogueMessage('Enter part or all of your institution name first.');
+      return;
+    }
+
+    setIsSearchingInstitutions(true);
+    setInstitutionCatalogueMessage('');
+    setInstitutionResults([]);
+    try {
+      const results = await listAcademicInstitutions(countryCode, draft.institution.trim());
+      setInstitutionResults(results);
+      setInstitutionCatalogueMessage(results.length ? 'Choose the matching institution below.' : 'No verified institution match found. You can continue with manual entry.');
+    } catch {
+      setInstitutionCatalogueMessage('Institution search is unavailable right now. You can continue with manual entry.');
+    } finally {
+      setIsSearchingInstitutions(false);
+    }
+  }
+
+  async function searchProgrammeOfferings() {
+    if (!institutionId) {
+      setCatalogueMessage('Select a catalogue institution first, or continue with manual entry.');
+      return;
+    }
+    if (!draft.program.trim()) {
+      setCatalogueMessage('Enter part or all of your programme name first.');
+      return;
+    }
+
+    setIsSearchingOfferings(true);
+    setCatalogueMessage('');
+    setOfferingResults([]);
+    try {
+      const results = await listAcademicProgrammeOfferings(institutionId, draft.program.trim());
+      setOfferingResults(results);
+      setCatalogueMessage(results.length ? 'Choose the matching programme below.' : 'No verified programme match found. You can continue with manual entry.');
+    } catch {
+      setCatalogueMessage('Programme search is unavailable right now. You can continue with manual entry.');
+    } finally {
+      setIsSearchingOfferings(false);
+    }
+  }
+
+  async function selectInstitution(item: AcademicInstitutionOption) {
+    setInstitutionId(item.id);
+    setProgrammeOfferingId(undefined);
+    setOfferingResults([]);
+    setCatalogueUnits([]);
+    setDraft((current) => ({ ...current, institution: item.name, program: '', subjectCombinations: [] }));
+    setSubjectCombinationInput('');
+    setCatalogueMessage('Institution selected. Enter your programme name and search for a verified offering.');
+    setErrorMessage('');
+  }
+
+  async function selectProgramme(item: AcademicProgrammeOfferingOption) {
+    if (!institutionId) return;
+    setProgrammeOfferingId(item.id);
+    setDraft((current) => ({
+      ...current,
+      program: item.localTitle,
+      ...(/\beducation(al)?\b/i.test(item.localTitle) ? {} : { subjectCombinations: [] }),
+    }));
+    if (!/\beducation(al)?\b/i.test(item.localTitle)) setSubjectCombinationInput('');
+    setCatalogueUnits([]);
+    setCatalogueMessage('Programme selected. Loading its course units...');
+    setIsLoadingCatalogueUnits(true);
+    try {
+      const units = await listAcademicCourseUnits(institutionId, item.id);
+      setCatalogueUnits(units);
+      setCatalogueMessage(units.length ? 'Select any course units you want to add to your profile.' : 'No active course units are listed for this programme yet. You can add units manually.');
+    } catch {
+      setCatalogueMessage('Course units could not be loaded. You can still add them manually.');
+    } finally {
+      setIsLoadingCatalogueUnits(false);
+    }
+  }
+
+  function addCatalogueUnit(unit: AcademicCatalogueCourseUnit) {
+    const title = unit.localTitle.trim();
+    if (!title) return;
+    if (draft[activeUnitCategory].length >= 20) {
+      setErrorMessage('You can add up to 20 units in each group.');
+      return;
+    }
+    if (allUnits.some((existing) => existing.toLocaleLowerCase() === title.toLocaleLowerCase())) {
+      setErrorMessage('That unit is already in the list.');
+      return;
+    }
+    setDraft((current) => ({
+      ...current,
+      [activeUnitCategory]: [...current[activeUnitCategory], title],
+      unitDetails: [
+        ...(current.unitDetails || []).filter(
+          (detail) => !(detail.category === activeUnitCategory &&
+            detail.unit.toLocaleLowerCase() === title.toLocaleLowerCase())
+        ),
+        {
+          category: activeUnitCategory,
+          unit: title,
+          fullName: title,
+          ...(unit.localCode?.trim() ? { code: unit.localCode.trim() } : {}),
+        },
+      ],
+    }));
+    setErrorMessage('');
+  }
+
   function continueFromDetails() {
     const details = [draft.country, draft.institution, levelValue, yearValue, draft.program];
     if (details.some((value) => !value.trim())) {
       setErrorMessage('Complete each academic detail to continue.');
+      return;
+    }
+    if (!institutionCategory) {
+      setErrorMessage('Select your institution category to continue.');
       return;
     }
     if (draft.country.trim().length > 80 || draft.institution.trim().length > 120 ||
@@ -87,23 +250,45 @@ export default function OnboardingScreen() {
   }
 
   function addUnit(category: UnitCategory) {
-    const unit = unitInput.trim();
-    if (!unit) return;
-    if (unit.length > 60) {
+    const fullName = unitFullNameInput.trim();
+    const code = unitCourseCodeInput.trim();
+
+    if (!fullName) {
+      setErrorMessage('Enter the full course unit name. A course code alone is not enough.');
+      return;
+    }
+    if (fullName.length > 60) {
       setErrorMessage('Course unit names must be 60 characters or fewer.');
+      return;
+    }
+    if (code.length > 40) {
+      setErrorMessage('Course unit codes must be 40 characters or fewer.');
       return;
     }
     if (draft[category].length >= 20) {
       setErrorMessage('You can add up to 20 units in each group.');
       return;
     }
-    if (allUnits.some((existing) => existing.toLocaleLowerCase() === unit.toLocaleLowerCase())) {
+    if (allUnits.some((existing) => existing.toLocaleLowerCase() === fullName.toLocaleLowerCase())) {
       setErrorMessage('That unit is already in the list.');
       return;
     }
 
-    setDraft((current) => ({ ...current, [category]: [...current[category], unit] }));
-    setUnitInput('');
+    setDraft((current) => ({
+      ...current,
+      [category]: [...current[category], fullName],
+      unitDetails: [
+        ...(current.unitDetails || []),
+        {
+          category,
+          unit: fullName,
+          fullName,
+          ...(code ? { code } : {}),
+        },
+      ],
+    }));
+    setUnitFullNameInput('');
+    setUnitCourseCodeInput('');
     setErrorMessage('');
   }
 
@@ -120,6 +305,9 @@ export default function OnboardingScreen() {
     setDraft((current) => ({
       ...current,
       [category]: current[category].filter((value) => value !== unit),
+      unitDetails: (current.unitDetails || []).filter(
+        (detail) => !(detail.category === category && detail.unit === unit)
+      ),
     }));
   }
 
@@ -135,9 +323,21 @@ export default function OnboardingScreen() {
     setIsLookingUp(true);
     try {
       const details = await lookupCourseCode(code);
-      setDraft(details);
+      setDraft({
+        ...details,
+        institutionCategory: institutionCategory || undefined,
+        subjectCombinations: [],
+      });
+      setSubjectCombinationInput('');
+      setInstitutionId(undefined);
+      setProgrammeOfferingId(undefined);
+      setInstitutionResults([]);
+      setOfferingResults([]);
+      setCatalogueUnits([]);
+      setCatalogueMessage('Peer course details were loaded. Re-select catalogue institution and programme if you want to link this profile to the catalogue.');
       setActiveUnitCategory(details.mainUnits.length ? 'mainUnits' : details.commonUnits.length ? 'commonUnits' : 'otherUnits');
-      setUnitInput('');
+      setUnitFullNameInput('');
+      setUnitCourseCodeInput('');
       setOtherLevel('');
       setOtherYear('');
       setLookupMessage('Course details and units loaded. Review or edit them before continuing.');
@@ -154,11 +354,27 @@ export default function OnboardingScreen() {
       setErrorMessage('Add at least one main, common, or other course unit.');
       return;
     }
+    if (!institutionCategory) {
+      setErrorMessage('Select your institution category.');
+      return;
+    }
+    if (isEducation && subjectCombinationInput.trim()) {
+      const entries = subjectCombinationInput.split(/[\n,]/).map((value) => value.trim()).filter(Boolean);
+      if (entries.some((value) => value.length > 60) || entries.length > 20) {
+        setErrorMessage('Enter up to 20 subject combinations, with each one 60 characters or fewer.');
+        return;
+      }
+    }
     setErrorMessage('');
     setIsSubmitting(true);
     try {
       await completeAcademicProfile({
         ...draft,
+        institutionCategory,
+        subjectCombinations: isEducation ? subjectCombinationValues : [],
+        ...(institutionId && programmeOfferingId
+          ? { institutionId, programmeOfferingId }
+          : {}),
         country: draft.country.trim(),
         institution: draft.institution.trim(),
         levelOfStudy: levelValue,
@@ -182,14 +398,23 @@ export default function OnboardingScreen() {
     return (
       <View style={styles.unitSection}>
         <Text style={styles.fieldLabel}>{group.label}</Text>
+        <TextInput
+          style={styles.input}
+          value={unitFullNameInput}
+          onChangeText={setUnitFullNameInput}
+          placeholder="Full course unit name (required)"
+          placeholderTextColor={colors.textSecondary}
+          maxLength={60}
+          returnKeyType="next"
+        />
         <View style={styles.addUnitRow}>
           <TextInput
             style={[styles.input, styles.unitInput]}
-            value={unitInput}
-            onChangeText={setUnitInput}
-            placeholder={group.placeholder}
+            value={unitCourseCodeInput}
+            onChangeText={setUnitCourseCodeInput}
+            placeholder="Course unit code (optional)"
             placeholderTextColor={colors.textSecondary}
-            maxLength={60}
+            maxLength={40}
             returnKeyType="done"
             onSubmitEditing={() => addUnit(category)}
           />
@@ -260,7 +485,8 @@ export default function OnboardingScreen() {
                 ]}
                 onPress={() => {
                   setActiveUnitCategory(group.key);
-                  setUnitInput('');
+                  setUnitFullNameInput('');
+                  setUnitCourseCodeInput('');
                   setErrorMessage('');
                 }}
                 accessibilityRole="button"
@@ -313,10 +539,85 @@ export default function OnboardingScreen() {
         <Text style={styles.stepSubtitle}>This helps us connect you with relevant students and course communities.</Text>
 
         <Text style={styles.fieldLabel}>Country</Text>
-        <TextInput style={styles.input} value={draft.country} onChangeText={(value) => updateDraft('country', value)} placeholder="Enter your country" placeholderTextColor={colors.textSecondary} autoCapitalize="words" maxLength={80} />
+        <TextInput
+          style={styles.input}
+          value={draft.country}
+          onChangeText={(value) => {
+            updateDraft('country', value);
+            setInstitutionId(undefined);
+            setProgrammeOfferingId(undefined);
+            setInstitutionResults([]);
+            setOfferingResults([]);
+            setCatalogueUnits([]);
+            setCatalogueMessage('');
+            setInstitutionCatalogueMessage('');
+          }}
+          placeholder="Enter your country"
+          placeholderTextColor={colors.textSecondary}
+          autoCapitalize="words"
+          maxLength={80}
+        />
+
+        <Text style={styles.fieldLabel}>Institution category</Text>
+        <Text style={styles.helperText}>
+          Select the type of institution you attend. This is not inferred from name similarity.
+        </Text>
+        <View style={styles.choiceWrap}>
+          {INSTITUTION_CATEGORIES.map((category) => (
+            <Choice
+              key={category.value}
+              label={category.label}
+              selected={institutionCategory === category.value}
+              onPress={() => {
+                setInstitutionCategory(category.value);
+                updateDraft('institutionCategory', category.value);
+              }}
+            />
+          ))}
+        </View>
 
         <Text style={styles.fieldLabel}>Institution</Text>
-        <TextInput style={styles.input} value={draft.institution} onChangeText={(value) => updateDraft('institution', value)} placeholder="University, college, or school" placeholderTextColor={colors.textSecondary} autoCapitalize="words" maxLength={120} />
+        <TextInput
+          style={styles.input}
+          value={draft.institution}
+          onChangeText={(value) => {
+            updateDraft('institution', value);
+            setInstitutionId(undefined);
+            setProgrammeOfferingId(undefined);
+            setOfferingResults([]);
+            setCatalogueUnits([]);
+            setInstitutionResults([]);
+            setCatalogueMessage('');
+            setInstitutionCatalogueMessage('');
+          }}
+          placeholder="University, college, or school"
+          placeholderTextColor={colors.textSecondary}
+          autoCapitalize="words"
+          maxLength={120}
+        />
+        <TouchableOpacity
+          style={styles.catalogueSearchButton}
+          onPress={searchInstitutions}
+          disabled={isSearchingInstitutions}
+        >
+          {isSearchingInstitutions
+            ? <ActivityIndicator color={colors.white} />
+            : <Text style={styles.lookupButtonText}>Search institutions</Text>}
+        </TouchableOpacity>
+        {institutionCatalogueMessage ? (
+          <Text style={styles.helperText}>{institutionCatalogueMessage}</Text>
+        ) : null}
+        {institutionId ? <Text style={styles.catalogueSelected}>Catalogue institution selected</Text> : null}
+        {institutionResults.map((item) => (
+          <TouchableOpacity
+            key={item.id}
+            style={styles.catalogueOption}
+            onPress={() => selectInstitution(item)}
+          >
+            <Text style={styles.catalogueOptionTitle}>{item.name}</Text>
+            <Text style={styles.catalogueOptionMeta}>{item.institutionType} · {item.countryCode}</Text>
+          </TouchableOpacity>
+        ))}
 
         <Text style={styles.fieldLabel}>Level of study</Text>
         <View style={styles.choiceWrap}>
@@ -339,7 +640,96 @@ export default function OnboardingScreen() {
         ) : null}
 
         <Text style={styles.fieldLabel}>Course or programme</Text>
-        <TextInput style={styles.input} value={draft.program} onChangeText={(value) => updateDraft('program', value)} placeholder="e.g. Software Engineering" placeholderTextColor={colors.textSecondary} autoCapitalize="words" maxLength={120} />
+        <TextInput
+          style={styles.input}
+          value={draft.program}
+          onChangeText={(value) => {
+            updateDraft('program', value);
+            setProgrammeOfferingId(undefined);
+            setOfferingResults([]);
+            setCatalogueUnits([]);
+            setCatalogueMessage('');
+            if (!/\beducation(al)?\b/i.test(value)) {
+              setSubjectCombinationInput('');
+              updateDraft('subjectCombinations', []);
+            }
+          }}
+          placeholder="e.g. Software Engineering"
+          placeholderTextColor={colors.textSecondary}
+          autoCapitalize="words"
+          maxLength={120}
+        />
+        <TouchableOpacity
+          style={styles.catalogueSearchButton}
+          onPress={searchProgrammeOfferings}
+          disabled={!institutionId || isSearchingOfferings}
+        >
+          {isSearchingOfferings
+            ? <ActivityIndicator color={colors.white} />
+            : <Text style={styles.lookupButtonText}>Search programmes</Text>}
+        </TouchableOpacity>
+        {programmeOfferingId ? <Text style={styles.catalogueSelected}>Catalogue programme selected</Text> : null}
+        {offeringResults.map((item) => (
+          <TouchableOpacity
+            key={item.id}
+            style={styles.catalogueOption}
+            onPress={() => selectProgramme(item)}
+          >
+            <Text style={styles.catalogueOptionTitle}>{item.localTitle}</Text>
+            <Text style={styles.catalogueOptionMeta}>
+              {item.localProgrammeCode ? `${item.localProgrammeCode} · ` : ''}
+              {item.fieldOfStudy.title}
+            </Text>
+          </TouchableOpacity>
+        ))}
+        {catalogueMessage ? <Text style={styles.helperText}>{catalogueMessage}</Text> : null}
+
+        {isEducation ? (
+          <>
+            <Text style={styles.fieldLabel}>Subject combinations</Text>
+            <Text style={styles.helperText}>
+              Education students only. Enter each teaching subject or combination on a separate line, or separate entries with commas. These are separate from your course units.
+            </Text>
+            <TextInput
+              style={[styles.input, { minHeight: 96, textAlignVertical: 'top' }]}
+              value={subjectCombinationInput}
+              onChangeText={setSubjectCombinationInput}
+              placeholder={'e.g. Mathematics / Physics\nEnglish / Literature'}
+              placeholderTextColor={colors.textSecondary}
+              multiline
+              maxLength={1600}
+            />
+            <Text style={styles.helperText}>
+              {subjectCombinationValues.length} of 20 combinations
+            </Text>
+          </>
+        ) : null}
+
+        {programmeOfferingId ? (
+          <View style={styles.catalogueUnitsSection}>
+            <Text style={styles.fieldLabel}>Catalogue course units</Text>
+            <Text style={styles.helperText}>Choose a category above on the previous step to decide where selected units will be added. Your existing manual unit entries are preserved.</Text>
+            {isLoadingCatalogueUnits ? (
+              <ActivityIndicator color={colors.primary} />
+            ) : catalogueUnits.map((unit) => (
+              <TouchableOpacity
+                key={unit.id}
+                style={styles.catalogueOption}
+                onPress={() => addCatalogueUnit(unit)}
+              >
+                <View style={styles.catalogueUnitRow}>
+                  <View style={styles.catalogueUnitText}>
+                    <Text style={styles.catalogueOptionTitle}>{unit.localTitle}</Text>
+                    <Text style={styles.catalogueOptionMeta}>
+                      {[unit.localCode, unit.yearOfStudy, unit.semester].filter(Boolean).join(' · ')}
+                    </Text>
+                  </View>
+                  <Ionicons name="add-circle-outline" size={22} color={colors.primary} />
+                </View>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : null}
       </>
     );
   }
@@ -356,10 +746,19 @@ export default function OnboardingScreen() {
             <TouchableOpacity onPress={() => setStep(1)}><Text style={styles.editLink}>Edit</Text></TouchableOpacity>
           </View>
           <ReviewRow label="Country" value={draft.country} />
+          <ReviewRow label="Institution category" value={
+            INSTITUTION_CATEGORIES.find((item) => item.value === institutionCategory)?.label || 'Not selected'
+          } />
           <ReviewRow label="Institution" value={draft.institution} />
           <ReviewRow label="Level" value={levelValue} />
           <ReviewRow label="Year" value={yearValue} />
           <ReviewRow label="Course" value={draft.program} />
+          {isEducation ? (
+            <ReviewRow
+              label="Subject combinations"
+              value={subjectCombinationValues.length ? subjectCombinationValues.join(', ') : 'None added'}
+            />
+          ) : null}
         </View>
 
         <View style={styles.reviewCard}>
@@ -483,6 +882,14 @@ const styles = StyleSheet.create({
   addUnitRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   unitInput: { flex: 1, marginBottom: 0 },
   lookupButton: { height: 50, minWidth: 76, paddingHorizontal: 14, borderRadius: 10, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  catalogueSearchButton: { minHeight: 42, alignSelf: 'flex-start', paddingHorizontal: 14, marginTop: 6, borderRadius: 9, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  catalogueOption: { padding: 12, marginTop: 7, borderRadius: 9, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  catalogueOptionTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: '700' },
+  catalogueOptionMeta: { marginTop: 3, color: colors.textSecondary, fontSize: 12 },
+  catalogueSelected: { marginTop: 6, color: colors.primaryDark, fontSize: 12, fontWeight: '700' },
+  catalogueUnitsSection: { marginTop: 8 },
+  catalogueUnitRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  catalogueUnitText: { flex: 1 },
   lookupButtonText: { color: colors.white, fontSize: 14, fontWeight: '700' },
   successMessage: { color: colors.primaryDark, fontSize: 13, marginTop: 8, lineHeight: 18 },
   manualHeading: { marginTop: 22, color: colors.textPrimary, fontSize: 16, fontWeight: '700' },

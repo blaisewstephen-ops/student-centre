@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import GoogleGIcon from '../../components/GoogleGIcon';
 import {
   View,
   Text,
@@ -20,7 +21,7 @@ type LoginNavProp = NativeStackNavigationProp<RootStackParamList, 'Login'>;
 
 export default function LoginScreen() {
   const navigation = useNavigation<LoginNavProp>();
-  const { login } = useAuth();
+  const { login, authProvider, signInWithGoogle } = useAuth();
 
   const [emailOrUsername, setEmailOrUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -38,6 +39,7 @@ export default function LoginScreen() {
       // Navigation happens automatically — RootNavigator switches stacks once `user` is set
     } catch (error: unknown) {
       const apiError = error as {
+        message?: string;
         response?: { data?: { message?: string; code?: string; email?: string } };
       };
       if (apiError.response?.data?.code === 'EMAIL_NOT_VERIFIED' && apiError.response.data.email) {
@@ -48,9 +50,32 @@ export default function LoginScreen() {
       } else {
         Alert.alert(
           'Unable to sign in',
-          apiError.response?.data?.message || 'Please check your details and try again.'
+          apiError.response?.data?.message ||
+            apiError.message ||
+            'Please check your details and try again.'
         );
       }
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  async function handleGoogleSignIn() {
+    setIsSubmitting(true);
+
+    try {
+      const needsRegistration = await signInWithGoogle();
+
+      if (needsRegistration) {
+        navigation.navigate('Register');
+      }
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Please try Google sign-in again.';
+
+      Alert.alert('Google sign-in failed', message);
     } finally {
       setIsSubmitting(false);
     }
@@ -108,6 +133,27 @@ export default function LoginScreen() {
             <Text style={styles.buttonText}>Log In</Text>
           )}
         </TouchableOpacity>
+
+        {authProvider === 'firebase' && (
+          <>
+            <View style={styles.separatorRow}>
+              <View style={styles.separatorLine} />
+              <Text style={styles.separatorText}>OR</Text>
+              <View style={styles.separatorLine} />
+            </View>
+
+            <TouchableOpacity
+              style={[styles.googleButton, isSubmitting && styles.buttonDisabled]}
+              onPress={handleGoogleSignIn}
+              disabled={isSubmitting}
+              accessibilityRole="button"
+              accessibilityLabel="Continue with Google"
+            >
+              <GoogleGIcon />
+              <Text style={styles.googleButtonText}>Continue with Google</Text>
+            </TouchableOpacity>
+          </>
+        )}
 
         <TouchableOpacity
           onPress={() => navigation.navigate('Register')}
@@ -182,6 +228,44 @@ const styles = StyleSheet.create({
   buttonText: {
     color: colors.white,
     fontSize: 16,
+    fontWeight: '600',
+  },
+  separatorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  separatorLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: colors.border,
+  },
+  separatorText: {
+    color: colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+    marginHorizontal: 12,
+  },
+  googleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 14,
+    marginBottom: 20,
+  },
+  googleLetter: {
+    color: '#4285F4',
+    fontSize: 19,
+    fontWeight: '700',
+    marginRight: 10,
+  },
+  googleButtonText: {
+    color: colors.textPrimary,
+    fontSize: 15,
     fontWeight: '600',
   },
   linkText: {

@@ -19,6 +19,7 @@ function normalizeConversation(raw: any): Conversation {
     isGroup: Boolean(raw.isGroup),
     groupName: raw.groupName ?? null,
     groupAvatarUrl: raw.groupAvatarUrl ?? null,
+    unreadCount: Number(raw.unreadCount) || 0,
     lastMessage: raw.lastMessage
       ? {
           ...raw.lastMessage,

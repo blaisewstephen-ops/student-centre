@@ -2,47 +2,21 @@
 
 import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
-import path from 'path';
-import fs from 'fs';
 import {
   sendMessage,
   getMessages,
   markAsRead,
+  editMessage,
   deleteMessage,
   uploadAttachment,
+  getMessageAttachment,
 } from '../controllers/message.controller';
 import { requireAuth } from '../middleware/auth.middleware';
 
-// 1. Ensure upload destination directory exists
-const uploadDir = path.join(process.cwd(), 'uploads');
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
-
-// 2. Storage engine with fallback file extension detection
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => {
-    cb(null, uploadDir);
-  },
-  filename: (req, file, cb) => {
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    
-    // Extract extension or infer default if missing from React Native payload
-    let ext = path.extname(file.originalname || '');
-    if (!ext) {
-      if (file.mimetype === 'image/png') ext = '.png';
-      else if (file.mimetype === 'image/webp') ext = '.webp';
-      else if (file.mimetype === 'application/pdf') ext = '.pdf';
-      else ext = '.jpg'; // default image fallback
-    }
-
-    cb(null, `file-${uniqueSuffix}${ext}`);
-  },
-});
-
+// R2 uploads must not depend on Cloud Run's ephemeral local filesystem.
 // 3. Configure Multer with file filters and size limits (10MB)
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: {
     fileSize: 10 * 1024 * 1024, // 10 MB limit
   },
@@ -77,8 +51,10 @@ const router = Router();
 // Routes
 router.post('/', requireAuth, sendMessage);
 router.post('/upload', requireAuth, handleUpload, uploadAttachment);
+router.get('/attachments/:messageId', requireAuth, getMessageAttachment);
 router.get('/:conversationId', requireAuth, getMessages);
 router.patch('/:conversationId/read', requireAuth, markAsRead);
+router.patch('/:messageId', requireAuth, editMessage);
 router.delete('/:messageId', requireAuth, deleteMessage);
 
 export default router;

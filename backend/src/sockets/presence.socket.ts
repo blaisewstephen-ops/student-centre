@@ -14,7 +14,6 @@ export async function registerPresenceHandlers(io: Server, socket: Authenticated
 
   if (onlineUsers.get(userId)!.size === 1) {
     await User.findByIdAndUpdate(userId, { status: 'online' });
-    io.emit('presence:update', { userId, status: 'online' });
   }
 
   socket.on('disconnect', async () => {
@@ -27,7 +26,6 @@ export async function registerPresenceHandlers(io: Server, socket: Authenticated
       onlineUsers.delete(userId);
       const lastSeen = new Date();
       await User.findByIdAndUpdate(userId, { status: 'offline', lastSeen });
-      io.emit('presence:update', { userId, status: 'offline', lastSeen });
     }
   });
 }

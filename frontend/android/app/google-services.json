@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "883293758915",
+    "project_id": "student-centre01",
+    "storage_bucket": "student-centre01.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:883293758915:android:371cc99036a643c7708976",
+        "android_client_info": {
+          "package_name": "com.blaisestephen.studentcentre"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "883293758915-p71qe6fst9qe0cbkv4hl6b55b7rth3o2.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBiJwFSCXZbujsIVMnOW89k0L4bm6bGA9o"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "883293758915-p71qe6fst9qe0cbkv4hl6b55b7rth3o2.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

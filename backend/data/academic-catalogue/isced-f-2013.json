@@ -1,0 +1,1329 @@
+{
+  "dataset": "ISCED-F",
+  "classificationVersion": "2013",
+  "source": {
+    "publisher": "UNESCO Institute for Statistics",
+    "documentTitle": "International Standard Classification of Education: Fields of Education and Training 2013 — Detailed Field Descriptions",
+    "publicationYear": 2015,
+    "sourceUrl": "https://www.uis.unesco.org/sites/default/files/medias/fichiers/2025/04/international-standard-classification-of-education-fields-of-education-and-training-2013-detailed-field-descriptions-2015-en.pdf",
+    "sourceSha256": "3f463bb91d7ae89f17f12fcbd53d7746db46c81c140e49183518b8d7804e8564",
+    "hierarchySource": "Appendix I — Fields of education and training",
+    "crossReferenceSource": "Appendix II — Numerical code list"
+  },
+  "fields": [
+    {
+      "code": "00",
+      "title": "Generic programmes and qualifications",
+      "level": "broad",
+      "parentCode": null
+    },
+    {
+      "code": "000",
+      "title": "Generic programmes and qualifications not further defined",
+      "level": "narrow",
+      "parentCode": "00"
+    },
+    {
+      "code": "0000",
+      "title": "Generic programmes and qualifications not further defined",
+      "level": "detailed",
+      "parentCode": "000"
+    },
+    {
+      "code": "001",
+      "title": "Basic programmes and qualifications",
+      "level": "narrow",
+      "parentCode": "00"
+    },
+    {
+      "code": "0011",
+      "title": "Basic programmes and qualifications",
+      "level": "detailed",
+      "parentCode": "001"
+    },
+    {
+      "code": "002",
+      "title": "Literacy and numeracy",
+      "level": "narrow",
+      "parentCode": "00"
+    },
+    {
+      "code": "0021",
+      "title": "Literacy and numeracy",
+      "level": "detailed",
+      "parentCode": "002"
+    },
+    {
+      "code": "003",
+      "title": "Personal skills and development",
+      "level": "narrow",
+      "parentCode": "00"
+    },
+    {
+      "code": "0031",
+      "title": "Personal skills and development",
+      "level": "detailed",
+      "parentCode": "003"
+    },
+    {
+      "code": "009",
+      "title": "Generic programmes and qualifications not elsewhere classified",
+      "level": "narrow",
+      "parentCode": "00"
+    },
+    {
+      "code": "0099",
+      "title": "Generic programmes and qualifications not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "009"
+    },
+    {
+      "code": "01",
+      "title": "Education",
+      "level": "broad",
+      "parentCode": null
+    },
+    {
+      "code": "011",
+      "title": "Education",
+      "level": "narrow",
+      "parentCode": "01"
+    },
+    {
+      "code": "0110",
+      "title": "Education not further defined",
+      "level": "detailed",
+      "parentCode": "011"
+    },
+    {
+      "code": "0111",
+      "title": "Education science",
+      "level": "detailed",
+      "parentCode": "011"
+    },
+    {
+      "code": "0112",
+      "title": "Training for pre-school teachers",
+      "level": "detailed",
+      "parentCode": "011"
+    },
+    {
+      "code": "0113",
+      "title": "Teacher training without subject specialisation",
+      "level": "detailed",
+      "parentCode": "011"
+    },
+    {
+      "code": "0114",
+      "title": "Teacher training with subject specialisation",
+      "level": "detailed",
+      "parentCode": "011"
+    },
+    {
+      "code": "0119",
+      "title": "Education not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "011"
+    },
+    {
+      "code": "018",
+      "title": "Inter-disciplinary programmes and qualifications involving education",
+      "level": "narrow",
+      "parentCode": "01"
+    },
+    {
+      "code": "0188",
+      "title": "Inter-disciplinary programmes and qualifications involving education",
+      "level": "detailed",
+      "parentCode": "018"
+    },
+    {
+      "code": "02",
+      "title": "Arts and humanities",
+      "level": "broad",
+      "parentCode": null
+    },
+    {
+      "code": "020",
+      "title": "Arts and humanities not further defined",
+      "level": "narrow",
+      "parentCode": "02"
+    },
+    {
+      "code": "0200",
+      "title": "Arts and humanities not further defined",
+      "level": "detailed",
+      "parentCode": "020"
+    },
+    {
+      "code": "021",
+      "title": "Arts",
+      "level": "narrow",
+      "parentCode": "02"
+    },
+    {
+      "code": "0210",
+      "title": "Arts not further defined",
+      "level": "detailed",
+      "parentCode": "021"
+    },
+    {
+      "code": "0211",
+      "title": "Audio-visual techniques and media production",
+      "level": "detailed",
+      "parentCode": "021"
+    },
+    {
+      "code": "0212",
+      "title": "Fashion, interior and industrial design",
+      "level": "detailed",
+      "parentCode": "021"
+    },
+    {
+      "code": "0213",
+      "title": "Fine arts",
+      "level": "detailed",
+      "parentCode": "021"
+    },
+    {
+      "code": "0214",
+      "title": "Handicrafts",
+      "level": "detailed",
+      "parentCode": "021"
+    },
+    {
+      "code": "0215",
+      "title": "Music and performing arts",
+      "level": "detailed",
+      "parentCode": "021"
+    },
+    {
+      "code": "0219",
+      "title": "Arts not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "021"
+    },
+    {
+      "code": "022",
+      "title": "Humanities (except languages)",
+      "level": "narrow",
+      "parentCode": "02"
+    },
+    {
+      "code": "0220",
+      "title": "Humanities (except languages) not further defined",
+      "level": "detailed",
+      "parentCode": "022"
+    },
+    {
+      "code": "0221",
+      "title": "Religion and theology",
+      "level": "detailed",
+      "parentCode": "022"
+    },
+    {
+      "code": "0222",
+      "title": "History and archaeology",
+      "level": "detailed",
+      "parentCode": "022"
+    },
+    {
+      "code": "0223",
+      "title": "Philosophy and ethics",
+      "level": "detailed",
+      "parentCode": "022"
+    },
+    {
+      "code": "0229",
+      "title": "Humanities (except languages) not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "022"
+    },
+    {
+      "code": "023",
+      "title": "Languages",
+      "level": "narrow",
+      "parentCode": "02"
+    },
+    {
+      "code": "0230",
+      "title": "Languages not further defined",
+      "level": "detailed",
+      "parentCode": "023"
+    },
+    {
+      "code": "0231",
+      "title": "Language acquisition",
+      "level": "detailed",
+      "parentCode": "023"
+    },
+    {
+      "code": "0232",
+      "title": "Literature and linguistics",
+      "level": "detailed",
+      "parentCode": "023"
+    },
+    {
+      "code": "0239",
+      "title": "Languages not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "023"
+    },
+    {
+      "code": "028",
+      "title": "Inter-disciplinary programmes and qualifications involving arts and humanities",
+      "level": "narrow",
+      "parentCode": "02"
+    },
+    {
+      "code": "0288",
+      "title": "Inter-disciplinary programmes and qualifications involving arts and humanities",
+      "level": "detailed",
+      "parentCode": "028"
+    },
+    {
+      "code": "029",
+      "title": "Arts and humanities not elsewhere classified",
+      "level": "narrow",
+      "parentCode": "02"
+    },
+    {
+      "code": "0299",
+      "title": "Arts and humanities not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "029"
+    },
+    {
+      "code": "03",
+      "title": "Social sciences, journalism and information",
+      "level": "broad",
+      "parentCode": null
+    },
+    {
+      "code": "030",
+      "title": "Social sciences, journalism and information not further defined",
+      "level": "narrow",
+      "parentCode": "03"
+    },
+    {
+      "code": "0300",
+      "title": "Social sciences, journalism and information not further defined",
+      "level": "detailed",
+      "parentCode": "030"
+    },
+    {
+      "code": "031",
+      "title": "Social and behavioural sciences",
+      "level": "narrow",
+      "parentCode": "03"
+    },
+    {
+      "code": "0310",
+      "title": "Social and behavioural sciences not further defined",
+      "level": "detailed",
+      "parentCode": "031"
+    },
+    {
+      "code": "0311",
+      "title": "Economics",
+      "level": "detailed",
+      "parentCode": "031"
+    },
+    {
+      "code": "0312",
+      "title": "Political sciences and civics",
+      "level": "detailed",
+      "parentCode": "031"
+    },
+    {
+      "code": "0313",
+      "title": "Psychology",
+      "level": "detailed",
+      "parentCode": "031"
+    },
+    {
+      "code": "0314",
+      "title": "Sociology and cultural studies",
+      "level": "detailed",
+      "parentCode": "031"
+    },
+    {
+      "code": "0319",
+      "title": "Social and behavioural sciences not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "031"
+    },
+    {
+      "code": "032",
+      "title": "Journalism and information",
+      "level": "narrow",
+      "parentCode": "03"
+    },
+    {
+      "code": "0320",
+      "title": "Journalism and information not further defined",
+      "level": "detailed",
+      "parentCode": "032"
+    },
+    {
+      "code": "0321",
+      "title": "Journalism and reporting",
+      "level": "detailed",
+      "parentCode": "032"
+    },
+    {
+      "code": "0322",
+      "title": "Library, information and archival studies",
+      "level": "detailed",
+      "parentCode": "032"
+    },
+    {
+      "code": "0329",
+      "title": "Journalism and information not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "032"
+    },
+    {
+      "code": "038",
+      "title": "Inter-disciplinary programmes and qualifications involving social sciences, journalism and information",
+      "level": "narrow",
+      "parentCode": "03"
+    },
+    {
+      "code": "0388",
+      "title": "Inter-disciplinary programmes and qualifications involving social sciences, journalism and information",
+      "level": "detailed",
+      "parentCode": "038"
+    },
+    {
+      "code": "039",
+      "title": "Social sciences, journalism and information not elsewhere classified",
+      "level": "narrow",
+      "parentCode": "03"
+    },
+    {
+      "code": "0399",
+      "title": "Social sciences, journalism and information not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "039"
+    },
+    {
+      "code": "04",
+      "title": "Business, administration and law",
+      "level": "broad",
+      "parentCode": null
+    },
+    {
+      "code": "040",
+      "title": "Business, administration and law not further defined",
+      "level": "narrow",
+      "parentCode": "04"
+    },
+    {
+      "code": "0400",
+      "title": "Business, administration and law not further defined",
+      "level": "detailed",
+      "parentCode": "040"
+    },
+    {
+      "code": "041",
+      "title": "Business and administration",
+      "level": "narrow",
+      "parentCode": "04"
+    },
+    {
+      "code": "0410",
+      "title": "Business and administration not further defined",
+      "level": "detailed",
+      "parentCode": "041"
+    },
+    {
+      "code": "0411",
+      "title": "Accounting and taxation",
+      "level": "detailed",
+      "parentCode": "041"
+    },
+    {
+      "code": "0412",
+      "title": "Finance, banking and insurance",
+      "level": "detailed",
+      "parentCode": "041"
+    },
+    {
+      "code": "0413",
+      "title": "Management and administration",
+      "level": "detailed",
+      "parentCode": "041"
+    },
+    {
+      "code": "0414",
+      "title": "Marketing and advertising",
+      "level": "detailed",
+      "parentCode": "041"
+    },
+    {
+      "code": "0415",
+      "title": "Secretarial and office work",
+      "level": "detailed",
+      "parentCode": "041"
+    },
+    {
+      "code": "0416",
+      "title": "Wholesale and retail sales",
+      "level": "detailed",
+      "parentCode": "041"
+    },
+    {
+      "code": "0417",
+      "title": "Work skills",
+      "level": "detailed",
+      "parentCode": "041"
+    },
+    {
+      "code": "0419",
+      "title": "Business and administration not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "041"
+    },
+    {
+      "code": "042",
+      "title": "Law",
+      "level": "narrow",
+      "parentCode": "04"
+    },
+    {
+      "code": "0421",
+      "title": "Law",
+      "level": "detailed",
+      "parentCode": "042"
+    },
+    {
+      "code": "048",
+      "title": "Inter-disciplinary programmes and qualifications involving business, administration and law",
+      "level": "narrow",
+      "parentCode": "04"
+    },
+    {
+      "code": "0488",
+      "title": "Inter-disciplinary programmes and qualifications involving business, administration and law",
+      "level": "detailed",
+      "parentCode": "048"
+    },
+    {
+      "code": "049",
+      "title": "Business, administration and law not elsewhere classified",
+      "level": "narrow",
+      "parentCode": "04"
+    },
+    {
+      "code": "0499",
+      "title": "Business, administration and law not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "049"
+    },
+    {
+      "code": "05",
+      "title": "Natural sciences, mathematics and statistics",
+      "level": "broad",
+      "parentCode": null
+    },
+    {
+      "code": "050",
+      "title": "Natural sciences, mathematics and statistics not further defined",
+      "level": "narrow",
+      "parentCode": "05"
+    },
+    {
+      "code": "0500",
+      "title": "Natural sciences, mathematics and statistics not further defined",
+      "level": "detailed",
+      "parentCode": "050"
+    },
+    {
+      "code": "051",
+      "title": "Biological and related sciences",
+      "level": "narrow",
+      "parentCode": "05"
+    },
+    {
+      "code": "0510",
+      "title": "Biological and related sciences not further defined",
+      "level": "detailed",
+      "parentCode": "051"
+    },
+    {
+      "code": "0511",
+      "title": "Biology",
+      "level": "detailed",
+      "parentCode": "051"
+    },
+    {
+      "code": "0512",
+      "title": "Biochemistry",
+      "level": "detailed",
+      "parentCode": "051"
+    },
+    {
+      "code": "0519",
+      "title": "Biological and related sciences not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "051"
+    },
+    {
+      "code": "052",
+      "title": "Environment",
+      "level": "narrow",
+      "parentCode": "05"
+    },
+    {
+      "code": "0520",
+      "title": "Environment not further defined",
+      "level": "detailed",
+      "parentCode": "052"
+    },
+    {
+      "code": "0521",
+      "title": "Environmental sciences",
+      "level": "detailed",
+      "parentCode": "052"
+    },
+    {
+      "code": "0522",
+      "title": "Natural environments and wildlife",
+      "level": "detailed",
+      "parentCode": "052"
+    },
+    {
+      "code": "0529",
+      "title": "Environment not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "052"
+    },
+    {
+      "code": "053",
+      "title": "Physical sciences",
+      "level": "narrow",
+      "parentCode": "05"
+    },
+    {
+      "code": "0530",
+      "title": "Physical sciences not further defined",
+      "level": "detailed",
+      "parentCode": "053"
+    },
+    {
+      "code": "0531",
+      "title": "Chemistry",
+      "level": "detailed",
+      "parentCode": "053"
+    },
+    {
+      "code": "0532",
+      "title": "Earth sciences",
+      "level": "detailed",
+      "parentCode": "053"
+    },
+    {
+      "code": "0533",
+      "title": "Physics",
+      "level": "detailed",
+      "parentCode": "053"
+    },
+    {
+      "code": "0539",
+      "title": "Physical sciences not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "053"
+    },
+    {
+      "code": "054",
+      "title": "Mathematics and statistics",
+      "level": "narrow",
+      "parentCode": "05"
+    },
+    {
+      "code": "0540",
+      "title": "Mathematics and statistics not further defined",
+      "level": "detailed",
+      "parentCode": "054"
+    },
+    {
+      "code": "0541",
+      "title": "Mathematics",
+      "level": "detailed",
+      "parentCode": "054"
+    },
+    {
+      "code": "0542",
+      "title": "Statistics",
+      "level": "detailed",
+      "parentCode": "054"
+    },
+    {
+      "code": "058",
+      "title": "Inter-disciplinary programmes and qualifications involving natural sciences, mathematics and statistics",
+      "level": "narrow",
+      "parentCode": "05"
+    },
+    {
+      "code": "0588",
+      "title": "Inter-disciplinary programmes and qualifications involving natural sciences, mathematics and statistics",
+      "level": "detailed",
+      "parentCode": "058"
+    },
+    {
+      "code": "059",
+      "title": "Natural sciences, mathematics and statistics not elsewhere classified",
+      "level": "narrow",
+      "parentCode": "05"
+    },
+    {
+      "code": "0599",
+      "title": "Natural sciences, mathematics and statistics not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "059"
+    },
+    {
+      "code": "06",
+      "title": "Information and Communication Technologies (ICTs)",
+      "level": "broad",
+      "parentCode": null
+    },
+    {
+      "code": "061",
+      "title": "Information and Communication Technologies (ICTs)",
+      "level": "narrow",
+      "parentCode": "06"
+    },
+    {
+      "code": "0610",
+      "title": "Information and Communication Technologies (ICTs) not further defined",
+      "level": "detailed",
+      "parentCode": "061"
+    },
+    {
+      "code": "0611",
+      "title": "Computer use",
+      "level": "detailed",
+      "parentCode": "061"
+    },
+    {
+      "code": "0612",
+      "title": "Database and network design and administration",
+      "level": "detailed",
+      "parentCode": "061"
+    },
+    {
+      "code": "0613",
+      "title": "Software and applications development and analysis",
+      "level": "detailed",
+      "parentCode": "061"
+    },
+    {
+      "code": "0619",
+      "title": "Information and Communication Technologies (ICTs) not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "061"
+    },
+    {
+      "code": "068",
+      "title": "Inter-disciplinary programmes and qualifications involving Information and Communication Technologies (ICTs)",
+      "level": "narrow",
+      "parentCode": "06"
+    },
+    {
+      "code": "0688",
+      "title": "Inter-disciplinary programmes and qualifications involving Information and Communication Technologies (ICTs)",
+      "level": "detailed",
+      "parentCode": "068"
+    },
+    {
+      "code": "07",
+      "title": "Engineering, manufacturing and construction",
+      "level": "broad",
+      "parentCode": null
+    },
+    {
+      "code": "070",
+      "title": "Engineering, manufacturing and construction not further defined",
+      "level": "narrow",
+      "parentCode": "07"
+    },
+    {
+      "code": "0700",
+      "title": "Engineering, manufacturing and construction not further defined",
+      "level": "detailed",
+      "parentCode": "070"
+    },
+    {
+      "code": "071",
+      "title": "Engineering and engineering trades",
+      "level": "narrow",
+      "parentCode": "07"
+    },
+    {
+      "code": "0710",
+      "title": "Engineering and engineering trades not further defined",
+      "level": "detailed",
+      "parentCode": "071"
+    },
+    {
+      "code": "0711",
+      "title": "Chemical engineering and processes",
+      "level": "detailed",
+      "parentCode": "071"
+    },
+    {
+      "code": "0712",
+      "title": "Environmental protection technology",
+      "level": "detailed",
+      "parentCode": "071"
+    },
+    {
+      "code": "0713",
+      "title": "Electricity and energy",
+      "level": "detailed",
+      "parentCode": "071"
+    },
+    {
+      "code": "0714",
+      "title": "Electronics and automation",
+      "level": "detailed",
+      "parentCode": "071"
+    },
+    {
+      "code": "0715",
+      "title": "Mechanics and metal trades",
+      "level": "detailed",
+      "parentCode": "071"
+    },
+    {
+      "code": "0716",
+      "title": "Motor vehicles, ships and aircraft",
+      "level": "detailed",
+      "parentCode": "071"
+    },
+    {
+      "code": "0719",
+      "title": "Engineering and engineering trades not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "071"
+    },
+    {
+      "code": "072",
+      "title": "Manufacturing and processing",
+      "level": "narrow",
+      "parentCode": "07"
+    },
+    {
+      "code": "0720",
+      "title": "Manufacturing and processing not further defined",
+      "level": "detailed",
+      "parentCode": "072"
+    },
+    {
+      "code": "0721",
+      "title": "Food processing",
+      "level": "detailed",
+      "parentCode": "072"
+    },
+    {
+      "code": "0722",
+      "title": "Materials (glass, paper, plastic and wood)",
+      "level": "detailed",
+      "parentCode": "072"
+    },
+    {
+      "code": "0723",
+      "title": "Textiles (clothes, footwear and leather)",
+      "level": "detailed",
+      "parentCode": "072"
+    },
+    {
+      "code": "0724",
+      "title": "Mining and extraction",
+      "level": "detailed",
+      "parentCode": "072"
+    },
+    {
+      "code": "0729",
+      "title": "Manufacturing and processing not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "072"
+    },
+    {
+      "code": "073",
+      "title": "Architecture and construction",
+      "level": "narrow",
+      "parentCode": "07"
+    },
+    {
+      "code": "0730",
+      "title": "Architecture and construction not further defined",
+      "level": "detailed",
+      "parentCode": "073"
+    },
+    {
+      "code": "0731",
+      "title": "Architecture and town planning",
+      "level": "detailed",
+      "parentCode": "073"
+    },
+    {
+      "code": "0732",
+      "title": "Building and civil engineering",
+      "level": "detailed",
+      "parentCode": "073"
+    },
+    {
+      "code": "078",
+      "title": "Inter-disciplinary programmes and qualifications involving engineering, manufacturing and construction",
+      "level": "narrow",
+      "parentCode": "07"
+    },
+    {
+      "code": "0788",
+      "title": "Inter-disciplinary programmes and qualifications involving engineering, manufacturing and construction",
+      "level": "detailed",
+      "parentCode": "078"
+    },
+    {
+      "code": "079",
+      "title": "Engineering, manufacturing and construction not elsewhere classified",
+      "level": "narrow",
+      "parentCode": "07"
+    },
+    {
+      "code": "0799",
+      "title": "Engineering, manufacturing and construction not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "079"
+    },
+    {
+      "code": "08",
+      "title": "Agriculture, forestry, fisheries and veterinary",
+      "level": "broad",
+      "parentCode": null
+    },
+    {
+      "code": "080",
+      "title": "Agriculture, forestry, fisheries and veterinary not further defined",
+      "level": "narrow",
+      "parentCode": "08"
+    },
+    {
+      "code": "0800",
+      "title": "Agriculture, forestry, fisheries and veterinary not further defined",
+      "level": "detailed",
+      "parentCode": "080"
+    },
+    {
+      "code": "081",
+      "title": "Agriculture",
+      "level": "narrow",
+      "parentCode": "08"
+    },
+    {
+      "code": "0810",
+      "title": "Agriculture not further defined",
+      "level": "detailed",
+      "parentCode": "081"
+    },
+    {
+      "code": "0811",
+      "title": "Crop and livestock production",
+      "level": "detailed",
+      "parentCode": "081"
+    },
+    {
+      "code": "0812",
+      "title": "Horticulture",
+      "level": "detailed",
+      "parentCode": "081"
+    },
+    {
+      "code": "0819",
+      "title": "Agriculture not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "081"
+    },
+    {
+      "code": "082",
+      "title": "Forestry",
+      "level": "narrow",
+      "parentCode": "08"
+    },
+    {
+      "code": "0821",
+      "title": "Forestry",
+      "level": "detailed",
+      "parentCode": "082"
+    },
+    {
+      "code": "083",
+      "title": "Fisheries",
+      "level": "narrow",
+      "parentCode": "08"
+    },
+    {
+      "code": "0831",
+      "title": "Fisheries",
+      "level": "detailed",
+      "parentCode": "083"
+    },
+    {
+      "code": "084",
+      "title": "Veterinary",
+      "level": "narrow",
+      "parentCode": "08"
+    },
+    {
+      "code": "0841",
+      "title": "Veterinary",
+      "level": "detailed",
+      "parentCode": "084"
+    },
+    {
+      "code": "088",
+      "title": "Inter-disciplinary programmes and qualifications involving agriculture, forestry, fisheries and veterinary",
+      "level": "narrow",
+      "parentCode": "08"
+    },
+    {
+      "code": "0888",
+      "title": "Inter-disciplinary programmes and qualifications involving agriculture, forestry, fisheries and veterinary",
+      "level": "detailed",
+      "parentCode": "088"
+    },
+    {
+      "code": "089",
+      "title": "Agriculture, forestry, fisheries and veterinary not elsewhere classified",
+      "level": "narrow",
+      "parentCode": "08"
+    },
+    {
+      "code": "0899",
+      "title": "Agriculture, forestry, fisheries and veterinary not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "089"
+    },
+    {
+      "code": "09",
+      "title": "Health and welfare",
+      "level": "broad",
+      "parentCode": null
+    },
+    {
+      "code": "090",
+      "title": "Health and welfare not further defined",
+      "level": "narrow",
+      "parentCode": "09"
+    },
+    {
+      "code": "0900",
+      "title": "Health and welfare not further defined",
+      "level": "detailed",
+      "parentCode": "090"
+    },
+    {
+      "code": "091",
+      "title": "Health",
+      "level": "narrow",
+      "parentCode": "09"
+    },
+    {
+      "code": "0910",
+      "title": "Health not further defined",
+      "level": "detailed",
+      "parentCode": "091"
+    },
+    {
+      "code": "0911",
+      "title": "Dental studies",
+      "level": "detailed",
+      "parentCode": "091"
+    },
+    {
+      "code": "0912",
+      "title": "Medicine",
+      "level": "detailed",
+      "parentCode": "091"
+    },
+    {
+      "code": "0913",
+      "title": "Nursing and midwifery",
+      "level": "detailed",
+      "parentCode": "091"
+    },
+    {
+      "code": "0914",
+      "title": "Medical diagnostic and treatment technology",
+      "level": "detailed",
+      "parentCode": "091"
+    },
+    {
+      "code": "0915",
+      "title": "Therapy and rehabilitation",
+      "level": "detailed",
+      "parentCode": "091"
+    },
+    {
+      "code": "0916",
+      "title": "Pharmacy",
+      "level": "detailed",
+      "parentCode": "091"
+    },
+    {
+      "code": "0917",
+      "title": "Traditional and complementary medicine and therapy",
+      "level": "detailed",
+      "parentCode": "091"
+    },
+    {
+      "code": "0919",
+      "title": "Health not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "091"
+    },
+    {
+      "code": "092",
+      "title": "Welfare",
+      "level": "narrow",
+      "parentCode": "09"
+    },
+    {
+      "code": "0920",
+      "title": "Welfare not further defined",
+      "level": "detailed",
+      "parentCode": "092"
+    },
+    {
+      "code": "0921",
+      "title": "Care of the elderly and of disabled adults",
+      "level": "detailed",
+      "parentCode": "092"
+    },
+    {
+      "code": "0922",
+      "title": "Child care and youth services",
+      "level": "detailed",
+      "parentCode": "092"
+    },
+    {
+      "code": "0923",
+      "title": "Social work and counselling",
+      "level": "detailed",
+      "parentCode": "092"
+    },
+    {
+      "code": "0929",
+      "title": "Welfare not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "092"
+    },
+    {
+      "code": "098",
+      "title": "Inter-disciplinary programmes and qualifications involving health and welfare",
+      "level": "narrow",
+      "parentCode": "09"
+    },
+    {
+      "code": "0988",
+      "title": "Inter-disciplinary programmes and qualifications involving health and welfare",
+      "level": "detailed",
+      "parentCode": "098"
+    },
+    {
+      "code": "099",
+      "title": "Health and welfare not elsewhere classified",
+      "level": "narrow",
+      "parentCode": "09"
+    },
+    {
+      "code": "0999",
+      "title": "Health and welfare not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "099"
+    },
+    {
+      "code": "10",
+      "title": "Services",
+      "level": "broad",
+      "parentCode": null
+    },
+    {
+      "code": "100",
+      "title": "Services not further defined",
+      "level": "narrow",
+      "parentCode": "10"
+    },
+    {
+      "code": "1000",
+      "title": "Services not further defined",
+      "level": "detailed",
+      "parentCode": "100"
+    },
+    {
+      "code": "101",
+      "title": "Personal services",
+      "level": "narrow",
+      "parentCode": "10"
+    },
+    {
+      "code": "1010",
+      "title": "Personal services not further defined",
+      "level": "detailed",
+      "parentCode": "101"
+    },
+    {
+      "code": "1011",
+      "title": "Domestic services",
+      "level": "detailed",
+      "parentCode": "101"
+    },
+    {
+      "code": "1012",
+      "title": "Hair and beauty services",
+      "level": "detailed",
+      "parentCode": "101"
+    },
+    {
+      "code": "1013",
+      "title": "Hotel, restaurants and catering",
+      "level": "detailed",
+      "parentCode": "101"
+    },
+    {
+      "code": "1014",
+      "title": "Sports",
+      "level": "detailed",
+      "parentCode": "101"
+    },
+    {
+      "code": "1015",
+      "title": "Travel, tourism and leisure",
+      "level": "detailed",
+      "parentCode": "101"
+    },
+    {
+      "code": "1019",
+      "title": "Personal services not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "101"
+    },
+    {
+      "code": "102",
+      "title": "Hygiene and occupational health services",
+      "level": "narrow",
+      "parentCode": "10"
+    },
+    {
+      "code": "1020",
+      "title": "Hygiene and occupational health services not further defined",
+      "level": "detailed",
+      "parentCode": "102"
+    },
+    {
+      "code": "1021",
+      "title": "Community sanitation",
+      "level": "detailed",
+      "parentCode": "102"
+    },
+    {
+      "code": "1022",
+      "title": "Occupational health and safety",
+      "level": "detailed",
+      "parentCode": "102"
+    },
+    {
+      "code": "1029",
+      "title": "Hygiene and occupational health services not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "102"
+    },
+    {
+      "code": "103",
+      "title": "Security services",
+      "level": "narrow",
+      "parentCode": "10"
+    },
+    {
+      "code": "1030",
+      "title": "Security services not further defined",
+      "level": "detailed",
+      "parentCode": "103"
+    },
+    {
+      "code": "1031",
+      "title": "Military and defence",
+      "level": "detailed",
+      "parentCode": "103"
+    },
+    {
+      "code": "1032",
+      "title": "Protection of persons and property",
+      "level": "detailed",
+      "parentCode": "103"
+    },
+    {
+      "code": "1039",
+      "title": "Security services not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "103"
+    },
+    {
+      "code": "104",
+      "title": "Transport services",
+      "level": "narrow",
+      "parentCode": "10"
+    },
+    {
+      "code": "1041",
+      "title": "Transport services",
+      "level": "detailed",
+      "parentCode": "104"
+    },
+    {
+      "code": "108",
+      "title": "Inter-disciplinary programmes and qualifications involving services",
+      "level": "narrow",
+      "parentCode": "10"
+    },
+    {
+      "code": "1088",
+      "title": "Inter-disciplinary programmes and qualifications involving services",
+      "level": "detailed",
+      "parentCode": "108"
+    },
+    {
+      "code": "109",
+      "title": "Services not elsewhere classified",
+      "level": "narrow",
+      "parentCode": "10"
+    },
+    {
+      "code": "1099",
+      "title": "Services not elsewhere classified",
+      "level": "detailed",
+      "parentCode": "109"
+    },
+    {
+      "code": "99",
+      "title": "Field unknown",
+      "level": "broad",
+      "parentCode": null
+    },
+    {
+      "code": "999",
+      "title": "Field unknown",
+      "level": "narrow",
+      "parentCode": "99"
+    },
+    {
+      "code": "9999",
+      "title": "Field unknown",
+      "level": "detailed",
+      "parentCode": "999"
+    }
+  ]
+}

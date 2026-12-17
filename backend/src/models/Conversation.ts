@@ -10,6 +10,21 @@ export interface IConversation extends Document {
   lastMessageAt?: Date;
   createdAt: Date;
   updatedAt: Date;
+  focusState?: {
+    unit: string;
+    unitName: string;
+    unitCode?: string;
+    startedAt: Date;
+    startedBy: Types.ObjectId;
+  } | null;
+  focusEvents?: Array<{
+    unit: string;
+    unitName: string;
+    unitCode?: string;
+    action: 'start' | 'stop';
+    createdAt: Date;
+    createdBy: Types.ObjectId;
+  }>;
 }
 
 const conversationSchema = new Schema<IConversation>(
@@ -40,6 +55,21 @@ const conversationSchema = new Schema<IConversation>(
     lastMessageAt: {
       type: Date,
     },
+    focusState: {
+      unit: { type: String, trim: true },
+      unitName: { type: String, trim: true },
+      unitCode: { type: String, trim: true },
+      startedAt: { type: Date },
+      startedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    },
+    focusEvents: [{
+      unit: { type: String, required: true },
+      unitName: { type: String, required: true },
+      unitCode: { type: String },
+      action: { type: String, enum: ['start', 'stop'], required: true },
+      createdAt: { type: Date, required: true },
+      createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    }],
   },
   { timestamps: true }
 );

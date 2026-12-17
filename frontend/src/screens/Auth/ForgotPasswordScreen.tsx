@@ -11,7 +11,6 @@ import {
   View,
 } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { requestPasswordReset } from '../../services/auth.service';
 import { useAuth } from '../../context/AuthContext';
 import { RootStackParamList } from '../../navigation/types';
 import { colors } from '../../theme/colors';
@@ -19,7 +18,7 @@ import { colors } from '../../theme/colors';
 type Props = NativeStackScreenProps<RootStackParamList, 'ForgotPassword'>;
 
 export default function ForgotPasswordScreen({ route, navigation }: Props) {
-  const { user } = useAuth();
+  const { user, authProvider, requestPasswordReset } = useAuth();
   const [email, setEmail] = useState(route.params?.email || '');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [message, setMessage] = useState('');
@@ -37,10 +36,21 @@ export default function ForgotPasswordScreen({ route, navigation }: Props) {
     setIsSubmitting(true);
     try {
       await requestPasswordReset(normalizedEmail);
-      setMessage('If an eligible account exists for that email, a reset link has been sent. Check your inbox and spam folder.');
+      setMessage(
+        authProvider === 'firebase'
+          ? 'If an account exists for that email, a secure reset link has been sent. Open it in a browser to choose a new password.'
+          : 'If an eligible account exists for that email, a reset link has been sent. Check your inbox and spam folder.'
+      );
     } catch (error: unknown) {
-      const apiError = error as { response?: { data?: { message?: string } } };
-      setErrorMessage(apiError.response?.data?.message || 'Password reset is temporarily unavailable. Try again later.');
+      const apiError = error as {
+        message?: string;
+        response?: { data?: { message?: string } };
+      };
+      setErrorMessage(
+        apiError.response?.data?.message ||
+          apiError.message ||
+          'Password reset is temporarily unavailable. Try again later.'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -85,7 +95,7 @@ export default function ForgotPasswordScreen({ route, navigation }: Props) {
           onPress={() => {
             if (user && navigation.canGoBack()) navigation.goBack();
             else if (!user) navigation.navigate('Login');
-            else if (user.onboardingComplete) navigation.navigate('MainTabs', { screen: 'MainTabs', params: { screen: 'HomeTab' } });
+            else if (user.onboardingComplete) navigation.navigate('MainTabs', { screen: 'AppTabs', params: { screen: 'HomeTab' } });
             else navigation.navigate('Onboarding');
           }}
           style={styles.secondaryButton}

@@ -3,7 +3,7 @@ import {
   createNativeStackNavigator,
 } from '@react-navigation/native-stack';
 import {
-  ActivityIndicator,
+  Image,
   View,
 } from 'react-native';
 
@@ -23,7 +23,12 @@ import DrawerNavigator from './DrawerNavigator';
 import ChatModal from '../screens/Messages/ChatModal';
 import EditProfileScreen from '../screens/Profile/EditProfileScreen';
 import ProfileScreen from '../screens/Profile/ProfileScreen';
+import UserProfileScreen from '../screens/UserProfileScreen';
 import NotificationsScreen from '../screens/Notifications/NotificationsScreen';
+import AcademicCampaignScreen from '../screens/AcademicCampaign/AcademicCampaignScreen';
+import ElectionScreen from '../screens/Election/ElectionScreen';
+import CallScreen from '../screens/Calls/CallScreen';
+import EventConferenceScreen from '../screens/Calls/EventConferenceScreen';
 
 const Stack =
   createNativeStackNavigator<RootStackParamList>();
@@ -33,21 +38,23 @@ function LoadingScreen() {
     <View
       style={{
         flex: 1,
-        backgroundColor: colors.background,
-        justifyContent: 'center',
-        alignItems: 'center',
+        backgroundColor: '#129A51',
       }}
     >
-      <ActivityIndicator
-        size="large"
-        color={colors.primary}
+      <Image
+        source={require('../../assets/Splash screen.png')}
+        style={{
+          width: '100%',
+          height: '100%',
+        }}
+        resizeMode="contain"
       />
     </View>
   );
 }
 
 export default function RootNavigator() {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, authProvider } = useAuth();
 
   if (isLoading) {
     return <LoadingScreen />;
@@ -75,6 +82,14 @@ export default function RootNavigator() {
           <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
           <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
         </>
+      ) : authProvider === 'firebase' && !user.isVerified ? (
+        <>
+          <Stack.Screen
+            name="VerifyEmail"
+            component={VerifyEmailScreen}
+            initialParams={{ email: user.email }}
+          />
+        </>
       ) : !user.onboardingComplete ? (
         <>
           <Stack.Screen name="Onboarding" component={OnboardingScreen} />
@@ -94,6 +109,24 @@ export default function RootNavigator() {
             options={{
               presentation: 'card',
               headerShown: true,
+              headerStyle: {
+                backgroundColor: colors.surface,
+              },
+              headerTintColor: colors.textPrimary,
+              headerBackTitle: '',
+              unstable_headerInsets: {
+                left: false,
+              },
+            }}
+          />
+
+          <Stack.Screen
+            name="UserProfile"
+            component={UserProfileScreen}
+            options={{
+              presentation: 'card',
+              headerShown: true,
+              title: 'Student Profile',
               headerStyle: {
                 backgroundColor: colors.surface,
               },
@@ -142,6 +175,14 @@ export default function RootNavigator() {
             }}
           />
 
+          <Stack.Screen
+            name="AcademicCampaign"
+            component={AcademicCampaignScreen}
+            options={{ presentation: "fullScreenModal", gestureEnabled: true }}
+          />
+          <Stack.Screen name="Election" component={ElectionScreen} />
+          <Stack.Screen name="Call" component={CallScreen} />
+          <Stack.Screen name="EventConference" component={EventConferenceScreen} />
           <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
           <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
         </>

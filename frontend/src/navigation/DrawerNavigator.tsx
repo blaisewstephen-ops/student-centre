@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Alert,
   Share,
   StyleSheet,
   View,
+  Text,
 } from 'react-native';
 import {
   createDrawerNavigator,
@@ -13,10 +13,11 @@ import {
 import type { DrawerContentComponentProps } from '@react-navigation/drawer';
 import { Ionicons } from '@expo/vector-icons';
 
-import TabNavigator from './TabNavigator';
+import MainTabsWithUnitReminder from './MainTabsWithUnitReminder';
+import SettingsScreen from '../screens/SettingsScreen';
+import SecurityPrivacyScreen from '../screens/SecurityPrivacyScreen';
 import { colors } from '../theme/colors';
 import { DrawerParamList } from './types';
-import { useAuth } from '../context/AuthContext';
 
 const Drawer = createDrawerNavigator<DrawerParamList>();
 
@@ -24,15 +25,20 @@ function CustomDrawerContent(
   props: DrawerContentComponentProps
 ) {
   const { navigation } = props;
-  const { logout } = useAuth();
+  const [toastVisible, setToastVisible] = useState(false);
 
-  const handleUnavailableScreen = (screenName: string) => {
-    navigation.closeDrawer();
+  useEffect(() => {
+    if (!toastVisible) return;
 
-    Alert.alert(
-      screenName,
-      `${screenName} is not yet available.`
-    );
+    const timeout = setTimeout(() => {
+      setToastVisible(false);
+    }, 3000);
+
+    return () => clearTimeout(timeout);
+  }, [toastVisible]);
+
+  const showComingSoonToast = () => {
+    setToastVisible(true);
   };
 
   const handleShareApp = async () => {
@@ -49,40 +55,24 @@ function CustomDrawerContent(
     }
   };
 
-  const handleLogout = () => {
-    Alert.alert(
-      'Log Out',
-      'Are you sure you want to log out?',
-      [
-        {
-          text: 'Cancel',
-          style: 'cancel',
-        },
-        {
-          text: 'Log Out',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              navigation.closeDrawer();
-              await logout();
-            } catch {
-              Alert.alert(
-                'Logout Failed',
-                'Unable to log out right now. Please try again.'
-              );
-            }
-          },
-        },
-      ]
-    );
-  };
-
   return (
     <DrawerContentScrollView
       {...props}
       contentContainerStyle={styles.container}
     >
       <View style={styles.menuItems}>
+        <DrawerItem
+          label="Become a leader"
+          icon={({ color, size }) => (
+            <Ionicons name="ribbon-outline" size={size} color={color} />
+          )}
+          activeTintColor={colors.primary}
+          activeBackgroundColor={`${colors.primary}1A`}
+          onPress={() => {
+            navigation.closeDrawer();
+            (navigation.getParent() as any)?.navigate('Election');
+          }}
+        />
         <DrawerItem
           label="Settings"
           icon={({ color, size }) => (
@@ -94,11 +84,11 @@ function CustomDrawerContent(
           )}
           activeTintColor={colors.primary}
           activeBackgroundColor={`${colors.primary}1A`}
-          onPress={() => handleUnavailableScreen('Settings')}
+          onPress={() => navigation.navigate('Settings')}
         />
 
         <DrawerItem
-          label="Privacy"
+          label="Security and Privacy"
           icon={({ color, size }) => (
             <Ionicons
               name="shield-checkmark-outline"
@@ -108,7 +98,7 @@ function CustomDrawerContent(
           )}
           activeTintColor={colors.primary}
           activeBackgroundColor={`${colors.primary}1A`}
-          onPress={() => handleUnavailableScreen('Privacy')}
+          onPress={() => navigation.navigate('SecurityPrivacy')}
         />
 
         <DrawerItem
@@ -122,7 +112,7 @@ function CustomDrawerContent(
           )}
           activeTintColor={colors.primary}
           activeBackgroundColor={`${colors.primary}1A`}
-          onPress={() => handleUnavailableScreen('Support')}
+          onPress={showComingSoonToast}
         />
 
         <DrawerItem
@@ -136,7 +126,7 @@ function CustomDrawerContent(
           )}
           activeTintColor={colors.primary}
           activeBackgroundColor={`${colors.primary}1A`}
-          onPress={() => handleUnavailableScreen('Donate')}
+          onPress={showComingSoonToast}
         />
 
         <DrawerItem
@@ -153,20 +143,13 @@ function CustomDrawerContent(
           onPress={handleShareApp}
         />
 
-        <DrawerItem
-          label="Log Out"
-          icon={({ color, size }) => (
-            <Ionicons
-              name="log-out-outline"
-              size={size}
-              color={color}
-            />
-          )}
-          activeTintColor={colors.primary}
-          activeBackgroundColor={`${colors.primary}1A`}
-          onPress={handleLogout}
-        />
       </View>
+
+      {toastVisible && (
+        <View style={styles.toast}>
+          <Text style={styles.toastText}>Coming soon</Text>
+        </View>
+      )}
     </DrawerContentScrollView>
   );
 }
@@ -186,8 +169,16 @@ export default function DrawerNavigator() {
       }}
     >
       <Drawer.Screen
-        name="MainTabs"
-        component={TabNavigator}
+        name="AppTabs"
+        component={MainTabsWithUnitReminder}
+      />
+      <Drawer.Screen
+        name="Settings"
+        component={SettingsScreen}
+      />
+      <Drawer.Screen
+        name="SecurityPrivacy"
+        component={SecurityPrivacyScreen}
       />
     </Drawer.Navigator>
   );
@@ -201,5 +192,16 @@ const styles = StyleSheet.create({
 
   menuItems: {
     flex: 1,
+  },
+
+  toast: {
+    position: 'absolute',
+    bottom: 64,
+    alignSelf: 'center',
+  },
+
+  toastText: {
+    color: colors.primary,
+    fontSize: 14,
   },
 });

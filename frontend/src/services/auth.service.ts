@@ -65,3 +65,41 @@ export async function completePasswordReset(
 ): Promise<void> {
   await api.post('/auth/password-reset/complete', { token, newPassword });
 }
+
+
+/**
+ * Requests a password-change verification code.
+ * The backend derives the destination from the authenticated account.
+ */
+export async function requestPasswordChangeCode(): Promise<void> {
+  await api.post('/auth/password-change/code/request', {});
+}
+
+export async function verifyPasswordChangeCode(
+  code: string
+): Promise<{ proof: string }> {
+  const { data } = await api.post<{ proof: string }>(
+    '/auth/password-change/code/verify',
+    { code }
+  );
+
+  return { proof: data.proof };
+}
+
+export async function verifyCurrentPassword(
+  currentPassword: string
+): Promise<void> {
+  await api.post('/auth/password-change/verify-current', {
+    currentPassword,
+  });
+}
+
+export async function updateAuthenticatedPassword(
+  newPassword: string,
+  credentials: { currentPassword?: string; proof?: string }
+): Promise<void> {
+  await api.post('/auth/password-change/update', {
+    newPassword,
+    ...credentials,
+  });
+}

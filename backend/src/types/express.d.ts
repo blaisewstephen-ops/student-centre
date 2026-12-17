@@ -5,6 +5,12 @@ declare global {
     interface Request {
       user?: {
         userId: string;
+        firebaseUid?: string;
+      };
+      firebase?: {
+        uid: string;
+        email?: string;
+        emailVerified: boolean;
       };
     }
   }

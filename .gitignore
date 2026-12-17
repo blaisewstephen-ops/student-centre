@@ -14,6 +14,7 @@ backend/uploads/
 # Frontend environment files
 frontend/.env
 frontend/.env.*
+!frontend/.env.example
 
 # Dependencies and generated files
 node_modules/

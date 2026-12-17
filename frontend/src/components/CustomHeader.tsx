@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, DrawerActions } from '@react-navigation/native';
 import { colors } from '../theme/colors';
+import { useNotifications } from '../context/NotificationContext';
 
 interface CustomHeaderProps {
   onPressMenu?: () => void;
@@ -21,6 +22,7 @@ export default function CustomHeader({
   onRefreshFeed,
 }: CustomHeaderProps) {
   const insets = useSafeAreaInsets();
+  const { unreadCount } = useNotifications();
   const navigation = useNavigation();
 
   const handleMenuPress = () => {
@@ -57,6 +59,13 @@ export default function CustomHeader({
         <View style={styles.rightGroup}>
           <TouchableOpacity onPress={onPressNotifications} style={styles.iconButton} accessibilityLabel="Notifications">
             <Ionicons name="notifications" size={27} color={colors.primary} />
+            {unreadCount > 0 && (
+              <View style={styles.notificationBadge}>
+                <Text style={styles.notificationBadgeText}>
+                  {unreadCount > 99 ? '99+' : String(unreadCount)}
+                </Text>
+              </View>
+            )}
           </TouchableOpacity>
           <TouchableOpacity onPress={onPressProfile} style={styles.iconButton} accessibilityLabel="Profile">
             <Ionicons name="person-circle" size={32} color={colors.primary} />
@@ -99,5 +108,25 @@ const styles = StyleSheet.create({
   iconButton: {
     padding: 2,
     marginLeft: 0,
+    position: 'relative',
+  },
+  notificationBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -7,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    backgroundColor: '#D32F2F',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.background,
+  },
+  notificationBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '700',
   },
 });

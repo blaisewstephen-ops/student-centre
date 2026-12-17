@@ -7,7 +7,14 @@ export function normalizeUser(raw: any): User {
     email: raw.email,
     displayName: raw.displayName,
     avatarUrl: raw.avatarUrl,
+    coverImageUrl: raw.coverImageUrl,
     bio: raw.bio,
+    quote: raw.quote || '',
+    preferences: {
+      favoriteBooks: raw.preferences?.favoriteBooks || [],
+      academicAssociations: raw.preferences?.academicAssociations || [],
+      technologyInterests: raw.preferences?.technologyInterests || [],
+    },
     status: raw.status,
     lastSeen: raw.lastSeen,
   };
