@@ -1,4 +1,4 @@
-# Studen Centre
+# Student Centre
 
 Student Centre is an academic and social learning platform designed to connect students, support collaboration, and make learning resources more accessible.
 
