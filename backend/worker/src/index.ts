@@ -1,13 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
-import { httpServerHandler } from "cloudflare:node";
+import { handleAsNodeRequest } from "cloudflare:node";
 
 interface Env {
   STUDENT_CENTRE_API: DurableObjectNamespace<StudentCentreApi>;
 }
 
-type ExpressFetchHandler = (
-  request: Request
-) => Promise<Response>;
 
 function jsonResponse(
   body: Record<string, unknown>,
@@ -29,11 +26,11 @@ function jsonResponse(
  * All database-backed API requests execute inside this object.
  */
 export class StudentCentreApi extends DurableObject<Env> {
-  private handlerPromise?: Promise<ExpressFetchHandler>;
+  private initializationPromise?: Promise<void>;
 
-  private getExpressHandler(): Promise<ExpressFetchHandler> {
-    if (!this.handlerPromise) {
-      this.handlerPromise = (async () => {
+  private initializeExpress(): Promise<void> {
+    if (!this.initializationPromise) {
+      this.initializationPromise = (async () => {
         const [appModule, dbModule] = await Promise.all([
           import("../../src/app"),
           import("../../src/config/db")
@@ -42,24 +39,22 @@ export class StudentCentreApi extends DurableObject<Env> {
         await dbModule.connectDB();
 
         appModule.default.listen(3000);
-
-        return httpServerHandler({ port: 3000 }) as ExpressFetchHandler;
       })().catch((error) => {
-        this.handlerPromise = undefined;
+        this.initializationPromise = undefined;
         throw error;
       });
     }
 
-    return this.handlerPromise;
+    return this.initializationPromise;
   }
 
   async fetch(request: Request): Promise<Response> {
     let failurePhase = "express-initialization";
 
     try {
-      const handler = await this.getExpressHandler();
+      await this.initializeExpress();
       failurePhase = "http-bridge-request";
-      return await handler(request);
+      return await handleAsNodeRequest(3000, request);
     } catch (error) {
       const details = error instanceof Error
         ? {
