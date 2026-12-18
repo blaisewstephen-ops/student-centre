@@ -1,7 +1,23 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "student-centre-api-migration-pre",
+  "name": "student-centre-api",
   "main": "worker/src/index.ts",
   "compatibility_date": "2026-12-17",
-  "workers_dev": true
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "STUDENT_CENTRE_API",
+        "class_name": "StudentCentreApi"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_classes": [
+        "StudentCentreApi"
+      ]
+    }
+  ]
 }

@@ -1,5 +1,5 @@
 import { notifyEligibleElectionStudents } from '../utils/election-notifications';
-import mongoose, { Types } from 'mongoose';
+import mongoose, { Types, type ClientSession } from 'mongoose';
 import { AcademicProfile } from '../models/AcademicProfile';
 import { Election, ElectionPosition } from '../models/Election';
 import { ElectionVoter } from '../models/ElectionVoter';
@@ -79,9 +79,14 @@ async function getEligibleProfile(
   return profile;
 }
 
-async function getElection(electionId: string) {
+async function getElection(
+  electionId: string,
+  session?: ClientSession
+) {
   const id = requireObjectId(electionId, 'election ID');
-  const election = await Election.findById(id);
+  const query = Election.findById(id);
+  if (session) query.session(session);
+  const election = await query;
 
   if (!election) {
     throw new ElectionServiceError('ELECTION_NOT_FOUND', 'Election not found.');
@@ -414,9 +419,10 @@ export async function cancelCampaign(
  * The deadline worker will call this when registration expires.
  */
 export async function closeRegistrationAndOpenVoting(
-  electionId: string
+  electionId: string,
+  session?: ClientSession
 ) {
-  const election = await getElection(electionId);
+  const election = await getElection(electionId, session);
   const now = new Date();
 
   if (election.status !== 'registration') return election;
@@ -428,12 +434,14 @@ export async function closeRegistrationAndOpenVoting(
     );
   }
 
-  const profiles = await AcademicProfile.find({
+  const profilesQuery = AcademicProfile.find({
     institution: new RegExp(
       `^${election.institution.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,
       'i'
     ),
   }).select('user institution mainUnits commonUnits otherUnits');
+  if (session) profilesQuery.session(session);
+  const profiles = await profilesQuery;
 
   const eligibleIds = profiles
     .filter((profile) => {
@@ -450,11 +458,13 @@ export async function closeRegistrationAndOpenVoting(
     })
     .map((profile) => profile.user);
 
-  const eligibleUsers = await User.find({
+  const eligibleUsersQuery = User.find({
     _id: { $in: eligibleIds },
     isVerified: true,
     onboardingComplete: true,
   }).select('_id');
+  if (session) eligibleUsersQuery.session(session);
+  const eligibleUsers = await eligibleUsersQuery;
 
   const voterIds = eligibleUsers.map((user) => user._id);
 
@@ -476,9 +486,9 @@ export async function closeRegistrationAndOpenVoting(
             activeElectionKey: 1,
           },
         },
-        { new: true }
+        { new: true, ...(session ? { session } : {}) }
       )
-    ) || getElection(electionId);
+    ) || getElection(electionId, session);
   }
 
   // Upsert makes retrying this transition safe.
@@ -489,7 +499,8 @@ export async function closeRegistrationAndOpenVoting(
         update: { $setOnInsert: { election: election._id, user } },
         upsert: true,
       },
-    }))
+    })),
+    session ? { session } : undefined
   );
 
   const updated = await Election.findOneAndUpdate(
@@ -506,10 +517,10 @@ export async function closeRegistrationAndOpenVoting(
         eligibleStudentCount: voterIds.length,
       },
     },
-    { new: true }
+    { new: true, ...(session ? { session } : {}) }
   );
 
-  return updated || getElection(electionId);
+  return updated || getElection(electionId, session);
 }
 
 /** Records one student ballot for an eligible voter. */
@@ -649,8 +660,11 @@ export async function castStudentVote(
  * A candidate must receive at least 51% of all valid votes cast.
  * Elections without a qualifying candidate release the position for a fresh election.
  */
-export async function finalizeStudentElection(electionId: string) {
-  const election = await getElection(electionId);
+export async function finalizeStudentElection(
+  electionId: string,
+  session?: ClientSession
+) {
+  const election = await getElection(electionId, session);
   const now = new Date();
 
   if (
@@ -663,7 +677,7 @@ export async function finalizeStudentElection(electionId: string) {
   }
 
   // Voting is closed, so this aggregation is the complete valid ballot count.
-  const results = await ElectionVote.aggregate([
+  const resultsQuery = ElectionVote.aggregate([
     { $match: { election: election._id } },
     {
       $group: {
@@ -673,6 +687,8 @@ export async function finalizeStudentElection(electionId: string) {
     },
     { $sort: { votes: -1, _id: 1 } },
   ]);
+  if (session) resultsQuery.session(session);
+  const results = await resultsQuery;
 
   const totalValidVotes = results.reduce(
     (total, result) => total + result.votes,
@@ -714,8 +730,8 @@ export async function finalizeStudentElection(electionId: string) {
       votingEndsAt: { $lte: now },
     },
     update,
-    { new: true }
+    { new: true, ...(session ? { session } : {}) }
   );
 
-  return updated || getElection(electionId);
+  return updated || getElection(electionId, session);
 }

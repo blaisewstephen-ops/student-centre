@@ -1,4 +1,3 @@
-import https from 'https';
 import { User } from '../models/User';
 
 interface ExpoPushMessage {
@@ -22,73 +21,105 @@ type ElectionPushType =
   | 'election_winner_congratulations'
   | 'election_leader_announcement';
 
-function sendExpoRequest(message: ExpoPushMessage): Promise<void> {
-  return new Promise((resolve) => {
-    const body = JSON.stringify(message);
-    const request = https.request(
+async function sendExpoRequest(message: ExpoPushMessage): Promise<void> {
+  try {
+    const response = await fetch(
+      'https://exp.host/--/api/v2/push/send',
       {
-        hostname: 'exp.host',
-        path: '/--/api/v2/push/send',
         method: 'POST',
         headers: {
           Accept: 'application/json',
           'Content-Type': 'application/json',
-          'Content-Length': Buffer.byteLength(body),
         },
-        timeout: 10000,
-      },
-      (response) => {
-        let responseBody = '';
-        response.setEncoding('utf8');
-
-        response.on('data', (chunk) => {
-          responseBody += chunk;
-        });
-
-        response.on('end', async () => {
-          try {
-            const result = JSON.parse(responseBody);
-            const ticket = Array.isArray(result.data)
-              ? result.data[0]
-              : result.data;
-
-            if ((response.statusCode || 500) >= 300) {
-              console.error('[Push] Expo HTTP error:', response.statusCode);
-            } else if (ticket?.status === 'error') {
-              const errorCode = ticket.details?.error;
-              console.warn(
-                '[Push] Expo delivery error:',
-                errorCode || ticket.message
-              );
-
-              if (errorCode === 'DeviceNotRegistered') {
-                await User.updateMany(
-                  { pushTokens: message.to },
-                  { $pull: { pushTokens: message.to } }
-                );
-              }
-            }
-          } catch {
-            console.warn('[Push] Could not interpret Expo delivery response.');
-          }
-
-          resolve();
-        });
+        body: JSON.stringify(message),
+        signal: AbortSignal.timeout(10000),
       }
     );
 
-    request.on('error', (error) => {
-      console.error('[Push] Expo request error:', error.message);
-      resolve();
-    });
+    const responseBody = await response.text();
 
-    request.on('timeout', () => {
-      request.destroy(new Error('Expo push request timed out'));
-    });
+    if (!response.ok) {
+      console.error('[Push] Expo HTTP error:', response.status);
+      return;
+    }
 
-    request.write(body);
-    request.end();
-  });
+    try {
+      const result = JSON.parse(responseBody);
+      const ticket = Array.isArray(result.data) ? result.data[0] : result.data;
+
+      if (ticket?.status === 'error') {
+        const errorCode = ticket.details?.error;
+        console.warn('[Push] Expo delivery error:', errorCode || ticket.message);
+
+        if (errorCode === 'DeviceNotRegistered') {
+          await User.updateMany(
+            { pushTokens: message.to },
+            { $pull: { pushTokens: message.to } }
+          );
+        }
+      }
+    } catch {
+      console.warn('[Push] Could not interpret Expo delivery response.');
+    }
+  } catch (error: any) {
+    console.error(
+      '[Push] Expo request error:',
+      error?.name === 'TimeoutError' || error?.name === 'AbortError'
+        ? 'Expo push request timed out'
+        : error?.message || error
+    );
+  }
+}
+
+async function sendExpoStrictRequest(
+  message: ExpoPushMessage,
+  context: string
+): Promise<void> {
+  let response: Response;
+
+  try {
+    response = await fetch(
+      'https://exp.host/--/api/v2/push/send',
+      {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(message),
+        signal: AbortSignal.timeout(10000),
+      }
+    );
+  } catch (error: any) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+      throw new Error(`Expo ${context} push timed out`);
+    }
+    throw error;
+  }
+
+  if (!response.ok) {
+    throw new Error(`Expo HTTP error: ${response.status}`);
+  }
+
+  const result = await response.json() as any;
+  const ticket = Array.isArray(result.data) ? result.data[0] : result.data;
+
+  if (!ticket || ticket.status !== 'ok') {
+    const errorCode = ticket?.details?.error;
+
+    if (errorCode === 'DeviceNotRegistered') {
+      await User.updateMany(
+        { pushTokens: message.to },
+        { $pull: { pushTokens: message.to } }
+      );
+    }
+
+    throw new Error(
+      `Expo rejected ${context} push: ${
+        errorCode || ticket?.message || 'Invalid Expo ticket'
+      }`
+    );
+  }
 }
 
 async function sendPushToUser(
@@ -269,7 +300,7 @@ export async function sendExpoEventReminderPushToUser(
   // One accepted device completes this recipient-level push.
   // This prevents retrying devices that already accepted the reminder.
   const results = await Promise.allSettled(
-    tokens.map((token) => new Promise<void>((resolve, reject) => {
+    tokens.map(async (token) => {
       const message: ExpoPushMessage = {
         to: token,
         sound: 'default',
@@ -283,72 +314,8 @@ export async function sendExpoEventReminderPushToUser(
           eventAction: 'reminder',
         },
       };
-
-      const payload = JSON.stringify(message);
-      const request = https.request(
-        {
-          hostname: 'exp.host',
-          path: '/--/api/v2/push/send',
-          method: 'POST',
-          headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'Content-Length': Buffer.byteLength(payload),
-          },
-          timeout: 10000,
-        },
-        (response) => {
-          let responseBody = '';
-          response.setEncoding('utf8');
-
-          response.on('data', (chunk) => {
-            responseBody += chunk;
-          });
-
-          response.on('end', async () => {
-            try {
-              if ((response.statusCode || 500) >= 300) {
-                throw new Error(`Expo HTTP error: ${response.statusCode}`);
-              }
-
-              const result = JSON.parse(responseBody);
-              const ticket = Array.isArray(result.data)
-                ? result.data[0]
-                : result.data;
-
-              if (!ticket || ticket.status !== 'ok') {
-                const errorCode = ticket?.details?.error;
-
-                if (errorCode === 'DeviceNotRegistered') {
-                  await User.updateMany(
-                    { pushTokens: token },
-                    { $pull: { pushTokens: token } }
-                  );
-                }
-
-                throw new Error(
-                  `Expo rejected reminder push: ${
-                    errorCode || ticket?.message || 'Invalid Expo ticket'
-                  }`
-                );
-              }
-
-              resolve();
-            } catch (error) {
-              reject(error);
-            }
-          });
-        }
-      );
-
-      request.on('error', reject);
-      request.on('timeout', () => {
-        request.destroy(new Error('Expo reminder push timed out'));
-      });
-
-      request.write(payload);
-      request.end();
-    }))
+      await sendExpoStrictRequest(message, 'reminder');
+    })
   );
 
   const acceptedCount = results.filter(
@@ -390,7 +357,7 @@ export async function sendExpoAcademicCalendarPushToUser(
   if (!tokens.length) return false;
 
   const results = await Promise.allSettled(
-    tokens.map((token) => new Promise<void>((resolve, reject) => {
+    tokens.map(async (token) => {
       const message: ExpoPushMessage = {
         to: token,
         sound: 'default',
@@ -400,67 +367,8 @@ export async function sendExpoAcademicCalendarPushToUser(
         channelId: 'events',
         data,
       };
-
-      const payload = JSON.stringify(message);
-      const request = https.request(
-        {
-          hostname: 'exp.host',
-          path: '/--/api/v2/push/send',
-          method: 'POST',
-          headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'Content-Length': Buffer.byteLength(payload),
-          },
-          timeout: 10000,
-        },
-        (response) => {
-          let responseBody = '';
-          response.setEncoding('utf8');
-          response.on('data', (chunk) => {
-            responseBody += chunk;
-          });
-          response.on('end', async () => {
-            try {
-              if ((response.statusCode || 500) >= 300) {
-                throw new Error(`Expo HTTP error: ${response.statusCode}`);
-              }
-
-              const result = JSON.parse(responseBody);
-              const ticket = Array.isArray(result.data)
-                ? result.data[0]
-                : result.data;
-
-              if (!ticket || ticket.status !== 'ok') {
-                const errorCode = ticket?.details?.error;
-                if (errorCode === 'DeviceNotRegistered') {
-                  await User.updateMany(
-                    { pushTokens: token },
-                    { $pull: { pushTokens: token } }
-                  );
-                }
-                throw new Error(
-                  `Expo rejected academic-calendar push: ${
-                    errorCode || ticket?.message || 'Invalid Expo ticket'
-                  }`
-                );
-              }
-
-              resolve();
-            } catch (error) {
-              reject(error);
-            }
-          });
-        }
-      );
-
-      request.on('error', reject);
-      request.on('timeout', () => {
-        request.destroy(new Error('Expo academic-calendar push timed out'));
-      });
-      request.write(payload);
-      request.end();
-    }))
+      await sendExpoStrictRequest(message, 'academic-calendar');
+    })
   );
 
   const acceptedCount = results.filter(
@@ -497,7 +405,7 @@ export async function sendExpoEventEndedPushToUser(
   if (!tokens.length) return false;
 
   const results = await Promise.allSettled(
-    tokens.map((token) => new Promise<void>((resolve, reject) => {
+    tokens.map(async (token) => {
       const message: ExpoPushMessage = {
         to: token,
         sound: 'default',
@@ -511,72 +419,8 @@ export async function sendExpoEventEndedPushToUser(
           eventAction: 'ended',
         },
       };
-
-      const payload = JSON.stringify(message);
-      const request = https.request(
-        {
-          hostname: 'exp.host',
-          path: '/--/api/v2/push/send',
-          method: 'POST',
-          headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'Content-Length': Buffer.byteLength(payload),
-          },
-          timeout: 10000,
-        },
-        (response) => {
-          let responseBody = '';
-          response.setEncoding('utf8');
-
-          response.on('data', (chunk) => {
-            responseBody += chunk;
-          });
-
-          response.on('end', async () => {
-            try {
-              if ((response.statusCode || 500) >= 300) {
-                throw new Error(`Expo HTTP error: ${response.statusCode}`);
-              }
-
-              const result = JSON.parse(responseBody);
-              const ticket = Array.isArray(result.data)
-                ? result.data[0]
-                : result.data;
-
-              if (!ticket || ticket.status !== 'ok') {
-                const errorCode = ticket?.details?.error;
-
-                if (errorCode === 'DeviceNotRegistered') {
-                  await User.updateMany(
-                    { pushTokens: token },
-                    { $pull: { pushTokens: token } }
-                  );
-                }
-
-                throw new Error(
-                  `Expo rejected event-ended push: ${
-                    errorCode || ticket?.message || 'Invalid Expo ticket'
-                  }`
-                );
-              }
-
-              resolve();
-            } catch (error) {
-              reject(error);
-            }
-          });
-        }
-      );
-
-      request.on('error', reject);
-      request.on('timeout', () => {
-        request.destroy(new Error('Expo event-ended push timed out'));
-      });
-
-      request.write(payload);
-      request.end();
-    }))
+      await sendExpoStrictRequest(message, 'event-ended');
+    })
   );
 
   const acceptedCount = results.filter(

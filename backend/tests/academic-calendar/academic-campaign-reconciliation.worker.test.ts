@@ -1,13 +1,44 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import mongoose from 'mongoose';
 import { AcademicCalendar } from '../../src/models/AcademicCalendar';
 import { AcademicCalendarDelivery } from '../../src/models/AcademicCalendarDelivery';
+import { WorkerOwnership } from '../../src/models/WorkerOwnership';
 import {
   parseCampaignHistoryEntry,
   reconcileAcademicCalendarHistory,
 } from '../../src/workers/academic-campaign-reconciliation.worker';
 
 const archivedAt = new Date('2026-12-14T08:30:00.000Z');
+
+
+const testOwnershipRecord = {
+  workerName: 'academic-campaign-reconciliation',
+  ownerType: 'node' as const,
+  ownerId: 'academic-campaign-test-owner',
+  generation: 1,
+  leaseUntil: new Date(Date.now() + 90_000),
+  lastHeartbeatAt: new Date(),
+};
+
+function mockOwnership(t: any): void {
+  const session = {
+    withTransaction: async (operation: () => Promise<unknown>) => operation(),
+    endSession: async () => {},
+  };
+
+  t.mock.method(mongoose, 'startSession', async () => session);
+  t.mock.method(
+    WorkerOwnership as any,
+    'findOneAndUpdate',
+    async () => testOwnershipRecord
+  );
+  t.mock.method(
+    WorkerOwnership as any,
+    'updateOne',
+    async () => ({ matchedCount: 1 })
+  );
+}
 
 function historyEntry(overrides: Record<string, unknown> = {}) {
   return {
@@ -93,6 +124,8 @@ test('malformed cycle keys, academic years and dates are skipped', () => {
 });
 
 test('reconciliation creates a pending delivery from valid history', async (t) => {
+  mockOwnership(t);
+
   const calendar: any = {
     _id: 'calendar-campaign-test-1',
     user: 'student-campaign-test-1',
@@ -105,9 +138,11 @@ test('reconciliation creates a pending delivery from valid history', async (t) =
     async limit() { return [calendar]; },
   }));
 
-  t.mock.method(AcademicCalendarDelivery as any, 'create', async (data: any) => {
+  t.mock.method(AcademicCalendarDelivery as any, 'create', async (documents: any, options: any) => {
+    assert.ok(options.session);
+    const data = documents[0];
     created.push(data);
-    return data;
+    return documents;
   });
 
   const count = await reconcileAcademicCalendarHistory();
@@ -130,6 +165,8 @@ test('reconciliation creates a pending delivery from valid history', async (t) =
 });
 
 test('duplicate delivery keys are safely ignored', async (t) => {
+  mockOwnership(t);
+
   const calendar: any = {
     _id: 'calendar-campaign-test-duplicate',
     user: 'student-campaign-test-duplicate',
@@ -147,7 +184,8 @@ test('duplicate delivery keys are safely ignored', async (t) => {
     },
   }));
 
-  t.mock.method(AcademicCalendarDelivery as any, 'create', async () => {
+  t.mock.method(AcademicCalendarDelivery as any, 'create', async (_documents: any, options: any) => {
+    assert.ok(options.session);
     createCount += 1;
     const error: any = new Error('Duplicate delivery key');
     error.code = 11000;
@@ -162,6 +200,8 @@ test('duplicate delivery keys are safely ignored', async (t) => {
 
 
 test('a calendar with multiple campaign history entries creates distinct deliveries', async (t) => {
+  mockOwnership(t);
+
   const calendar: any = {
     _id: 'calendar-campaign-test-multiple',
     user: 'student-campaign-test-multiple',
@@ -181,9 +221,11 @@ test('a calendar with multiple campaign history entries creates distinct deliver
     async limit() { return [calendar]; },
   }));
 
-  t.mock.method(AcademicCalendarDelivery as any, 'create', async (data: any) => {
+  t.mock.method(AcademicCalendarDelivery as any, 'create', async (documents: any, options: any) => {
+    assert.ok(options.session);
+    const data = documents[0];
     created.push(data);
-    return data;
+    return documents;
   });
 
   const count = await reconcileAcademicCalendarHistory();
@@ -203,6 +245,8 @@ test('a calendar with multiple campaign history entries creates distinct deliver
 });
 
 test('a calendar without a recipient creates no campaign delivery', async (t) => {
+  mockOwnership(t);
+
   const calendar: any = {
     _id: 'calendar-campaign-test-no-recipient',
     dateHistory: [historyEntry()],
@@ -214,7 +258,8 @@ test('a calendar without a recipient creates no campaign delivery', async (t) =>
     async limit() { return [calendar]; },
   }));
 
-  t.mock.method(AcademicCalendarDelivery as any, 'create', async () => {
+  t.mock.method(AcademicCalendarDelivery as any, 'create', async (_documents: any, options: any) => {
+    assert.ok(options.session);
     createCount += 1;
   });
 

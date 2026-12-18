@@ -1,13 +1,11 @@
 import { Request, Response } from 'express';
-import fs from 'fs';
-import path from 'path';
 import { Types } from 'mongoose';
 import { Conversation } from '../models/Conversation';
 import { AcademicProfile } from '../models/AcademicProfile';
 import { Message } from '../models/Message';
-import { UPLOADS_DIR } from '../config/uploads';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { getR2 } from '../config/r2';
+import { downloadLegacyFocusAttachment } from '../services/legacy-focus-download';
 
 function normalizeUnit(value: unknown): string {
   return typeof value === 'string' ? value.trim().toLocaleLowerCase() : '';
@@ -288,9 +286,9 @@ export async function downloadFocusAttachment(req: Request, res: Response) {
         return res.status(404).json({ message: 'The attachment file is unavailable.' });
       }
 
-      const safeDownloadName = path.basename(
-        String(message.attachmentName || 'attachment')
-      ).replace(/[\r\n"]/g, '_').slice(0, 180) || 'attachment';
+      const safeDownloadName = String(message.attachmentName || 'attachment')
+        .split(/[\\/]/).pop()!
+        .replace(/[\r\n"]/g, '_').slice(0, 180) || 'attachment';
 
       res.setHeader('Content-Type', 'application/octet-stream');
       res.setHeader(
@@ -320,39 +318,21 @@ export async function downloadFocusAttachment(req: Request, res: Response) {
       });
     }
 
-    const filename = path.basename(pathname);
-    if (!filename || filename !== pathname.slice('/uploads/'.length) ||
-        filename.includes('..') || filename.includes('\\')) {
+    const filename = pathname.slice('/uploads/'.length);
+    if (!filename || filename.includes('/') || filename.includes('\\') ||
+        filename.includes('..') || filename === '.' || filename === '..') {
       return res.status(400).json({ message: 'Invalid attachment filename.' });
     }
 
-    const uploadDirectory = UPLOADS_DIR;
-    const filePath = path.resolve(uploadDirectory, filename);
+    const safeDownloadName = String(message.attachmentName || filename)
+      .split(/[\\/]/).pop()!
+      .replace(/[\r\n"]/g, '_');
 
-    if (!filePath.startsWith(uploadDirectory + path.sep)) {
-      return res.status(400).json({ message: 'Invalid attachment path.' });
-    }
-
-    let stat;
-    try {
-      stat = await fs.promises.stat(filePath);
-    } catch {
-      return res.status(404).json({ message: 'The attachment file is unavailable.' });
-    }
-
-    if (!stat.isFile()) {
-      return res.status(404).json({ message: 'The attachment file is unavailable.' });
-    }
-
-    const safeDownloadName = path.basename(
-      String(message.attachmentName || filename)
-    ).replace(/[\r\n"]/g, '_');
-
-    if (message.attachmentMimeType) {
-      res.setHeader('Content-Type', message.attachmentMimeType);
-    }
-
-    return res.download(filePath, safeDownloadName);
+    return downloadLegacyFocusAttachment({
+      filename,
+      downloadName: safeDownloadName,
+      mimeType: message.attachmentMimeType,
+    }, res);
   } catch (error) {
     console.error('[Focus] Attachment download error:', error);
     return res.status(500).json({ message: 'Could not download this attachment.' });

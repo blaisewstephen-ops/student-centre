@@ -35,7 +35,10 @@ test('due Event reminder creates notification, attempts push and marks delivery 
   const notifications: any[] = [];
   const updates: any[] = [];
 
-  t.mock.method(ReminderDelivery as any, 'findOneAndUpdate', async () => delivery);
+  t.mock.method(ReminderDelivery as any, 'findOneAndUpdate', async (...args: any[]) => {
+    delivery.leaseUntil = args[1].$set.leaseUntil;
+    return delivery;
+  });
   t.mock.method(Event as any, 'findById', async () => event);
   t.mock.method(Notification as any, 'create', async (data: any) => {
     notifications.push(data);
@@ -53,6 +56,13 @@ test('due Event reminder creates notification, attempts push and marks delivery 
   const processed = await processOneDueReminder();
 
   assert.equal(processed, true);
+  assert.ok(delivery.leaseUntil instanceof Date);
+  assert.ok(
+    updates.every(([filter]) =>
+      filter.leaseUntil?.getTime() === delivery.leaseUntil.getTime()
+    ),
+    'every reminder update must match the exact claimed lease'
+  );
   assert.equal(notifications.length, 1);
   assert.equal(notifications[0].recipient, 'recipient-1');
   assert.equal(notifications[0].eventAction, 'reminder');
@@ -76,7 +86,10 @@ test('duplicate in-app reminder still attempts an unfinished device push', async
   const { delivery, event } = createReminderFixture('2', 5);
   let pushCount = 0;
 
-  t.mock.method(ReminderDelivery as any, 'findOneAndUpdate', async () => delivery);
+  t.mock.method(ReminderDelivery as any, 'findOneAndUpdate', async (...args: any[]) => {
+    delivery.leaseUntil = args[1].$set.leaseUntil;
+    return delivery;
+  });
   t.mock.method(Event as any, 'findById', async () => event);
   t.mock.method(Notification as any, 'create', async () => {
     const error: any = new Error('Duplicate notification');
@@ -101,7 +114,10 @@ test('failed reminder push remains retryable and records the push error', async 
   const { delivery, event } = createReminderFixture('3');
   const updates: any[] = [];
 
-  t.mock.method(ReminderDelivery as any, 'findOneAndUpdate', async () => delivery);
+  t.mock.method(ReminderDelivery as any, 'findOneAndUpdate', async (...args: any[]) => {
+    delivery.leaseUntil = args[1].$set.leaseUntil;
+    return delivery;
+  });
   t.mock.method(Event as any, 'findById', async () => event);
   t.mock.method(Notification as any, 'create', async () => {
     const error: any = new Error('Duplicate notification');
@@ -135,7 +151,10 @@ test('completed reminder push is not sent again on a worker retry', async (t) =>
   delivery.pushOutcome = 'accepted';
   let pushCount = 0;
 
-  t.mock.method(ReminderDelivery as any, 'findOneAndUpdate', async () => delivery);
+  t.mock.method(ReminderDelivery as any, 'findOneAndUpdate', async (...args: any[]) => {
+    delivery.leaseUntil = args[1].$set.leaseUntil;
+    return delivery;
+  });
   t.mock.method(Event as any, 'findById', async () => event);
   t.mock.method(Notification as any, 'create', async () => {
     const error: any = new Error('Duplicate notification');

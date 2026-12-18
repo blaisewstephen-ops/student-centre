@@ -25,6 +25,7 @@ let stopWorker: (() => Promise<void>) | null = null;
 
 export async function processOneDueReminder(): Promise<boolean> {
   const now = new Date();
+  const claimedLeaseUntil = new Date(now.getTime() + LEASE_MS);
 
   const delivery = await ReminderDelivery.findOneAndUpdate(
     {
@@ -36,7 +37,7 @@ export async function processOneDueReminder(): Promise<boolean> {
     {
       $set: {
         status: 'processing',
-        leaseUntil: new Date(now.getTime() + LEASE_MS),
+        leaseUntil: claimedLeaseUntil,
       },
       $inc: { attempts: 1 },
     },
@@ -47,6 +48,12 @@ export async function processOneDueReminder(): Promise<boolean> {
   );
 
   if (!delivery) return false;
+
+  const claimFilter = {
+    _id: delivery._id,
+    status: 'processing' as const,
+    leaseUntil: claimedLeaseUntil,
+  };
 
   try {
     const event = await Event.findById(delivery.sourceId);
@@ -61,7 +68,7 @@ export async function processOneDueReminder(): Promise<boolean> {
 
     if (!stillConfigured || !event) {
       await ReminderDelivery.updateOne(
-        { _id: delivery._id, status: 'processing' },
+        claimFilter,
         {
           $set: {
             status: 'failed',
@@ -127,19 +134,21 @@ export async function processOneDueReminder(): Promise<boolean> {
       if (error?.code !== 11000) throw error;
     }
 
-    await ReminderDelivery.updateOne(
-      { _id: delivery._id, status: 'processing' },
+    const notificationProgress = await ReminderDelivery.updateOne(
+      claimFilter,
       { $set: { notificationCreatedAt: new Date() } }
     );
+    if (notificationProgress.matchedCount === 0) return true;
 
     // Push completion is tracked independently from notification creation.
     // This allows a retry to send the push even if the in-app notification
     // was successfully created during an earlier attempt.
     if (!delivery.pushCompletedAt) {
-      await ReminderDelivery.updateOne(
-        { _id: delivery._id, status: 'processing' },
+      const pushAttemptProgress = await ReminderDelivery.updateOne(
+        claimFilter,
         { $inc: { pushAttempts: 1 } }
       );
+      if (pushAttemptProgress.matchedCount === 0) return true;
 
     const pushAccepted = isClassReminder
       ? await sendExpoEventReminderPushToUser(
@@ -154,8 +163,8 @@ export async function processOneDueReminder(): Promise<boolean> {
           content
         );
 
-      await ReminderDelivery.updateOne(
-        { _id: delivery._id, status: 'processing' },
+      const pushCompletion = await ReminderDelivery.updateOne(
+        claimFilter,
         {
           $set: {
             pushCompletedAt: new Date(),
@@ -164,10 +173,11 @@ export async function processOneDueReminder(): Promise<boolean> {
           $unset: { pushLastError: 1 },
         }
       );
+      if (pushCompletion.matchedCount === 0) return true;
     }
 
     await ReminderDelivery.updateOne(
-      { _id: delivery._id, status: 'processing' },
+      claimFilter,
       {
         $set: {
           status: 'sent',
@@ -180,14 +190,15 @@ export async function processOneDueReminder(): Promise<boolean> {
     const message = String(error?.message || error || 'Unknown reminder error')
       .slice(0, 500);
 
-    await ReminderDelivery.updateOne(
-      { _id: delivery._id, status: 'processing' },
+    const errorProgress = await ReminderDelivery.updateOne(
+      claimFilter,
       { $set: { pushLastError: message } }
     );
+    if (errorProgress.matchedCount === 0) return true;
 
     if (delivery.attempts >= MAX_ATTEMPTS) {
       await ReminderDelivery.updateOne(
-        { _id: delivery._id, status: 'processing' },
+        claimFilter,
         {
           $set: { status: 'failed', lastError: message },
           $unset: { leaseUntil: 1 },
@@ -195,7 +206,7 @@ export async function processOneDueReminder(): Promise<boolean> {
       );
     } else {
       await ReminderDelivery.updateOne(
-        { _id: delivery._id, status: 'processing' },
+        claimFilter,
         {
           $set: {
             status: 'pending',
@@ -438,6 +449,7 @@ export async function processDueEndedEvents(): Promise<void> {
 export async function processPendingEndedPushes(): Promise<void> {
   for (let count = 0; count < BATCH_LIMIT; count += 1) {
     const now = new Date();
+    const claimedLeaseUntil = new Date(now.getTime() + LEASE_MS);
     const notification = await Notification.findOneAndUpdate(
       {
         eventAction: 'ended',
@@ -459,7 +471,7 @@ export async function processPendingEndedPushes(): Promise<void> {
       {
         $set: {
           endedPushStatus: 'processing',
-          endedPushLeaseUntil: new Date(now.getTime() + LEASE_MS),
+          endedPushLeaseUntil: claimedLeaseUntil,
         },
         $inc: { endedPushAttempts: 1 },
       },
@@ -471,10 +483,16 @@ export async function processPendingEndedPushes(): Promise<void> {
 
     if (!notification) break;
 
+    const claimFilter = {
+      _id: notification._id,
+      endedPushStatus: 'processing' as const,
+      endedPushLeaseUntil: claimedLeaseUntil,
+    };
+
     const attempts = Number(notification.endedPushAttempts || 0);
     if (attempts > MAX_ATTEMPTS) {
       await Notification.updateOne(
-        { _id: notification._id, endedPushStatus: 'processing' },
+        claimFilter,
         {
           $set: {
             endedPushStatus: 'failed',
@@ -497,7 +515,7 @@ export async function processPendingEndedPushes(): Promise<void> {
       );
 
       await Notification.updateOne(
-        { _id: notification._id, endedPushStatus: 'processing' },
+        claimFilter,
         {
           $set: {
             endedPushStatus: accepted ? 'sent' : 'no_tokens',
@@ -514,7 +532,7 @@ export async function processPendingEndedPushes(): Promise<void> {
       const exhausted = attempts >= MAX_ATTEMPTS;
 
       await Notification.updateOne(
-        { _id: notification._id, endedPushStatus: 'processing' },
+        claimFilter,
         {
           $set: {
             endedPushStatus: exhausted ? 'failed' : 'pending',

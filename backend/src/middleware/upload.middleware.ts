@@ -1,28 +1,10 @@
+import multer from 'multer';
 
-import multer, { type FileFilterCallback } from 'multer';
-import type { Request } from 'express';
-import path from 'path';
-import { UPLOADS_DIR } from '../config/uploads';
+// Memory storage avoids local filesystem dependencies.
+// Uploaded files are available through req.file.buffer.
+const storage = multer.memoryStorage();
 
-const uploadDir = UPLOADS_DIR;
-
-// Disk storage configuration
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => {
-    cb(null, uploadDir);
-  },
-
-  filename: (_req, file, cb) => {
-    const uniqueSuffix =
-      Date.now() + '-' + Math.round(Math.random() * 1e9);
-
-    const ext = path.extname(file.originalname) || '.jpg';
-
-    cb(null, `${file.fieldname}-${uniqueSuffix}${ext}`);
-  },
-});
-
-// Allow images and PDF documents
+// Allow images and PDF documents.
 const fileFilter: multer.Options['fileFilter'] = (
   _req,
   file,
@@ -43,15 +25,6 @@ const fileFilter: multer.Options['fileFilter'] = (
   }
 };
 
-
-
-
-
-
-
-
-
-// Initialize Multer
 const upload = multer({
   storage,
   limits: {

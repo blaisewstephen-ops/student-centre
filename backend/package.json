@@ -4,11 +4,12 @@
   "description": "Student Centre backend API",
   "main": "src/server.ts",
   "scripts": {
-    "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
+    "dev": "DOTENV_CONFIG_PATH=.env ts-node-dev --require dotenv/config --respawn --transpile-only src/server.ts",
     "build": "tsc",
-    "test": "tsc -p tsconfig.test.json && node --test '.test-dist/tests/**/*.test.js'",
-    "start": "node dist/server.js",
-    "migrate:firebase": "npm run build && node dist/scripts/migrate-firebase-users.js"
+    "test": "tsc -p tsconfig.test.json && DOTENV_CONFIG_PATH=.env node -r dotenv/config --test '.test-dist/tests/**/*.test.js'",
+    "start": "DOTENV_CONFIG_PATH=.env node -r dotenv/config dist/server.js",
+    "migrate:firebase": "npm run build && node dist/scripts/migrate-firebase-users.js",
+    "test:worker-ownership-integration": "tsc -p tsconfig.test.json && node --test .test-dist/tests/workers/worker-ownership-fence.integration.test.js"
   },
   "license": "MIT",
   "dependencies": {

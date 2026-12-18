@@ -18,7 +18,6 @@ import resourceRoutes from './routes/resource.routes';
 import eventRoutes from './routes/event.routes';
 import callRoutes from './routes/call.routes';
 import { errorHandler } from './middleware/error.middleware';
-import { UPLOADS_DIR } from './config/uploads';
 
 const app: Application = express();
 
@@ -33,8 +32,6 @@ app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-// Serve uploaded media from the shared persistent upload directory.
-app.use('/uploads', express.static(UPLOADS_DIR));
 
 if (process.env.NODE_ENV !== 'production') {
   app.use(morgan('dev'));

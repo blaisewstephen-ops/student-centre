@@ -1,15 +1,4 @@
 
-import dotenv from 'dotenv';
-import fs from 'fs';
-import path from 'path';
-
-const primaryEnvPath = path.resolve(__dirname, '../../.env');
-const fallbackEnvPath = path.resolve(__dirname, '../../../.env');
-
-dotenv.config({
-  path: fs.existsSync(primaryEnvPath) ? primaryEnvPath : fallbackEnvPath,
-});
-
 export type AuthMode = 'legacy' | 'dual' | 'firebase';
 
 interface EnvConfig {

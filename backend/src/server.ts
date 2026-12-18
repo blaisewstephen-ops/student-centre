@@ -2,8 +2,11 @@ import http from 'http';
 import express from 'express';
 import { Server } from 'socket.io';
 import path from 'path';
+import fs from 'fs';
 
 import app from './app';
+import { UPLOADS_DIR } from './config/uploads';
+import './services/legacy-focus-download.node';
 import { env } from './config/env';
 import { connectDB, disconnectDB } from './config/db';
 import { initSockets } from './sockets';
@@ -16,7 +19,9 @@ import { startAcademicCampaignReconciliationWorker, stopAcademicCampaignReconcil
 import { startAcademicCampaignDeliveryWorker, stopAcademicCampaignDeliveryWorker } from './workers/academic-campaign-delivery.worker';
 import { startMessageAttachmentCleanupWorker, stopMessageAttachmentCleanupWorker } from './workers/message-attachment-cleanup.worker';
 
-app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
+// Keep filesystem initialization exclusively in the Node server entry point.
+fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+app.use('/uploads', express.static(UPLOADS_DIR));
 
 let httpServer: http.Server | null = null;
 let io: Server | null = null;

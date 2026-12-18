@@ -388,6 +388,7 @@ function mockEndedPushProcessor(
     const notification = queue.shift();
     if (!notification) return null;
 
+    notification.endedPushLeaseUntil = args[1].$set.endedPushLeaseUntil;
     notification.endedPushAttempts =
       Number(notification.endedPushAttempts || 0) + 1;
     return notification;
@@ -433,6 +434,13 @@ test('pending ended-event push is claimed and marked sent after Expo acceptance'
     'Final examination',
   ]]);
   assert.equal(updates.length, 1);
+  assert.ok(
+    updates.every(([filter]) =>
+      filter.endedPushLeaseUntil?.getTime() ===
+      notification.endedPushLeaseUntil.getTime()
+    ),
+    'ended-push updates must match the exact claimed lease'
+  );
   assert.equal(updates[0][1].$set.endedPushStatus, 'sent');
   assert.ok(updates[0][1].$unset.endedPushLeaseUntil);
 });

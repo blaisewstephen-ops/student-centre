@@ -1,14 +1,28 @@
 import { startWorkerLoop } from './worker-lifecycle';
 import { AcademicCalendar } from '../models/AcademicCalendar';
 import { AcademicCalendarDelivery } from '../models/AcademicCalendarDelivery';
+import {
+  acquireWorkerOwnership,
+  releaseWorkerOwnership,
+  renewWorkerOwnership,
+  type WorkerOwnershipToken,
+} from '../services/worker-ownership.service';
+import {
+  runWithWorkerOwnershipFence,
+  WorkerOwnershipLostError,
+} from '../services/worker-ownership-fence.service';
+import { NODE_WORKER_OWNER_ID } from './worker-runtime-identity';
 
 const BATCH_LIMIT = 200;
 const POLL_INTERVAL_MS = 60_000;
+const OWNERSHIP_LEASE_MS = 90_000;
+const WORKER_NAME = 'academic-campaign-reconciliation';
+
 let workerStarted = false;
 let stopWorker: (() => Promise<void>) | null = null;
-
 let lastProcessedId: any = null;
 let running = false;
+let ownershipToken: WorkerOwnershipToken | null = null;
 
 type CampaignHistoryEntry = {
   field?: string;
@@ -18,6 +32,25 @@ type CampaignHistoryEntry = {
   isFinalSemester?: boolean;
   archivedAt?: Date;
 };
+
+async function obtainOwnership(): Promise<WorkerOwnershipToken | null> {
+  if (ownershipToken) {
+    ownershipToken = await renewWorkerOwnership(
+      ownershipToken,
+      OWNERSHIP_LEASE_MS
+    );
+    return ownershipToken;
+  }
+
+  ownershipToken = await acquireWorkerOwnership({
+    workerName: WORKER_NAME,
+    ownerType: 'node',
+    ownerId: NODE_WORKER_OWNER_ID,
+    leaseDurationMs: OWNERSHIP_LEASE_MS,
+  });
+
+  return ownershipToken;
+}
 
 export function parseCampaignHistoryEntry(entry: CampaignHistoryEntry) {
   const yearOfStudy = String(entry.yearOfStudy || '').trim();
@@ -98,6 +131,11 @@ export async function reconcileAcademicCalendarHistory(): Promise<number> {
   let createdCount = 0;
 
   try {
+    const token = await obtainOwnership();
+
+    // Do not scan or write unless this process currently owns the worker.
+    if (!token) return 0;
+
     const query: Record<string, unknown> = {
       dateHistory: {
         $elemMatch: {
@@ -128,7 +166,6 @@ export async function reconcileAcademicCalendarHistory(): Promise<number> {
 
       for (const rawEntry of calendar.dateHistory || []) {
         const campaign = parseCampaignHistoryEntry(rawEntry);
-
         if (!campaign) continue;
 
         const dedupeKey = [
@@ -138,26 +175,42 @@ export async function reconcileAcademicCalendarHistory(): Promise<number> {
           campaign.cycleKey,
         ].join(':');
 
+        const delivery = {
+          recipient,
+          calendar: calendar._id,
+          taskType: campaign.campaignType,
+          targetField: campaign.targetField,
+          targetDate: campaign.targetDate,
+          scheduledFor: campaign.scheduledFor,
+          dedupeKey,
+          academicYear: campaign.academicYear,
+          semesterNumber: campaign.semesterNumber,
+          yearOfStudy: campaign.yearOfStudy,
+          ...(typeof campaign.isFinalSemester === 'boolean'
+            ? { isFinalSemester: campaign.isFinalSemester }
+            : {}),
+          status: 'pending' as const,
+        };
+
         try {
-          await AcademicCalendarDelivery.create({
-            recipient,
-            calendar: calendar._id,
-            taskType: campaign.campaignType,
-            targetField: campaign.targetField,
-            targetDate: campaign.targetDate,
-            scheduledFor: campaign.scheduledFor,
-            dedupeKey,
-            academicYear: campaign.academicYear,
-            semesterNumber: campaign.semesterNumber,
-            yearOfStudy: campaign.yearOfStudy,
-            ...(typeof campaign.isFinalSemester === 'boolean'
-              ? { isFinalSemester: campaign.isFinalSemester }
-              : {}),
-            status: 'pending',
+          await runWithWorkerOwnershipFence(token, async (session) => {
+            await AcademicCalendarDelivery.create(
+              [delivery],
+              { session }
+            );
           });
 
           createdCount += 1;
         } catch (error: any) {
+          if (error instanceof WorkerOwnershipLostError) {
+            ownershipToken = null;
+            lastProcessedId = null;
+            console.warn(
+              '[AcademicCampaignReconciliation] Ownership lost; stopping this batch.'
+            );
+            return createdCount;
+          }
+
           if (error?.code === 11000) continue;
 
           console.error(
@@ -170,6 +223,11 @@ export async function reconcileAcademicCalendarHistory(): Promise<number> {
       }
     }
   } catch (error: any) {
+    if (error instanceof WorkerOwnershipLostError) {
+      ownershipToken = null;
+      lastProcessedId = null;
+    }
+
     console.error(
       '[AcademicCampaignReconciliation] Reconciliation failed:',
       error?.message || error,
@@ -181,14 +239,17 @@ export async function reconcileAcademicCalendarHistory(): Promise<number> {
   return createdCount;
 }
 
-
 export function startAcademicCampaignReconciliationWorker(): void {
   if (workerStarted) return;
 
   workerStarted = true;
   console.log('[AcademicCampaignReconciliation] Worker started.');
 
-  stopWorker = startWorkerLoop(reconcileAcademicCalendarHistory, POLL_INTERVAL_MS, 'AcademicCampaignReconciliation');
+  stopWorker = startWorkerLoop(
+    reconcileAcademicCalendarHistory,
+    POLL_INTERVAL_MS,
+    'AcademicCampaignReconciliation'
+  );
 }
 
 export async function stopAcademicCampaignReconciliationWorker(): Promise<void> {
@@ -196,6 +257,17 @@ export async function stopAcademicCampaignReconciliationWorker(): Promise<void> 
 
   const stop = stopWorker;
   stopWorker = null;
-  await stop();
-  workerStarted = false;
+
+  try {
+    // The loop waits for its active reconciliation before ownership is released.
+    await stop();
+
+    if (ownershipToken) {
+      await releaseWorkerOwnership(ownershipToken);
+    }
+  } finally {
+    ownershipToken = null;
+    lastProcessedId = null;
+    workerStarted = false;
+  }
 }

@@ -1,6 +1,14 @@
 import { startWorkerLoop } from './worker-lifecycle';
 import { AcademicCalendar } from '../models/AcademicCalendar';
 import { AcademicProfile } from '../models/AcademicProfile';
+import {
+  acquireWorkerOwnership,
+  releaseWorkerOwnership,
+  renewWorkerOwnership,
+  type WorkerOwnershipToken,
+} from '../services/worker-ownership.service';
+import { runWithWorkerOwnershipFence, WorkerOwnershipLostError } from '../services/worker-ownership-fence.service';
+import { NODE_WORKER_OWNER_ID } from './worker-runtime-identity';
 
 const POLL_INTERVAL_MS = 60_000;
 const BATCH_LIMIT = 200;
@@ -9,6 +17,30 @@ let workerStarted = false;
 let stopWorker: (() => Promise<void>) | null = null;
 let running = false;
 let lastProcessedId: any = null;
+let ownershipToken: WorkerOwnershipToken | null = null;
+
+const OWNERSHIP_LEASE_MS = 90_000;
+const WORKER_NAME = 'academic-calendar-lifecycle';
+
+async function obtainOwnership(): Promise<WorkerOwnershipToken | null> {
+  if (ownershipToken) {
+    const renewed = await renewWorkerOwnership(ownershipToken, OWNERSHIP_LEASE_MS);
+    if (renewed) {
+      ownershipToken = renewed;
+      return renewed;
+    }
+    ownershipToken = null;
+  }
+
+  ownershipToken = await acquireWorkerOwnership({
+    workerName: WORKER_NAME,
+    ownerType: 'node',
+    ownerId: NODE_WORKER_OWNER_ID,
+    leaseDurationMs: OWNERSHIP_LEASE_MS,
+  });
+
+  return ownershipToken;
+}
 
 function isValidDateKey(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
@@ -59,14 +91,17 @@ async function archiveCompletedAcademicPeriod(
   academicYear: string,
   semester: number,
   now: Date,
-): Promise<void> {
-  if (!calendar.user) return;
+  session?: import('mongoose').ClientSession,
+): Promise<boolean> {
+  if (!calendar.user) return true;
 
-  const profile: any = await AcademicProfile.findOne({ user: calendar.user });
-  if (!profile) return;
+  let profileQuery: any = AcademicProfile.findOne({ user: calendar.user });
+  if (session) profileQuery = profileQuery.session(session);
+  const profile: any = await profileQuery;
+  if (!profile) return true;
 
   const yearOfStudy = String(profile.yearOfStudy || '').trim();
-  if (!yearOfStudy) return;
+  if (!yearOfStudy) return true;
 
   const periodKey = `${academicYear}|${yearOfStudy}|S${semester}`;
   const mainUnits = [...(profile.mainUnits || [])];
@@ -74,13 +109,13 @@ async function archiveCompletedAcademicPeriod(
   const otherUnits = [...(profile.otherUnits || [])];
 
   // Do not create empty history entries.
-  if (mainUnits.length + commonUnits.length + otherUnits.length === 0) return;
+  if (mainUnits.length + commonUnits.length + otherUnits.length === 0) return true;
 
   // A retry must never archive the same academic period twice.
   if ((profile.academicHistory || []).some(
     (entry: any) => entry.periodKey === periodKey
   )) {
-    return;
+    return true;
   }
 
   const unitDetails = (profile.unitDetails || []).map((detail: any) => ({
@@ -122,6 +157,7 @@ async function archiveCompletedAcademicPeriod(
       },
       $inc: { __v: 1 },
     },
+    session ? { session } : undefined,
   );
 
   if (result.modifiedCount === 1) {
@@ -131,6 +167,10 @@ async function archiveCompletedAcademicPeriod(
       periodKey,
     );
   }
+
+  // A failed compare-and-set means the profile changed after it was read.
+  // Do not advance the calendar until a later sweep can archive the latest profile.
+  return result.modifiedCount === 1;
 }
 
 function nextAcademicYear(year: string): string | null {
@@ -145,14 +185,23 @@ function nextAcademicYear(year: string): string | null {
   return `${start + 1}/${start + 2}`;
 }
 
-async function getYearOfStudySnapshot(calendar: any): Promise<string | undefined> {
+async function getYearOfStudySnapshot(
+  calendar: any,
+  session?: import('mongoose').ClientSession,
+): Promise<string | undefined> {
   if (!calendar.user) return undefined;
 
   try {
-    const profile: any = await AcademicProfile.findOne({ user: calendar.user });
+    let profileQuery: any = AcademicProfile.findOne({ user: calendar.user });
+    if (session) profileQuery = profileQuery.session(session);
+    const profile: any = await profileQuery;
     const value = String(profile?.yearOfStudy || '').trim();
     return value && value.length <= 30 ? value : undefined;
   } catch (error: any) {
+    // A failed read inside the ownership transaction must abort the
+    // transaction rather than silently committing without its snapshot.
+    if (session) throw error;
+
     console.error(
       '[AcademicCalendarLifecycle] Could not capture year-of-study snapshot:',
       calendar._id.toString(),
@@ -162,7 +211,11 @@ async function getYearOfStudySnapshot(calendar: any): Promise<string | undefined
   }
 }
 
-export async function transitionCalendar(calendar: any, now: Date): Promise<void> {
+export async function transitionCalendar(
+  calendar: any,
+  now: Date,
+  session?: import('mongoose').ClientSession,
+): Promise<void> {
   let today: string;
 
   try {
@@ -214,7 +267,7 @@ export async function transitionCalendar(calendar: any, now: Date): Promise<void
     }
 
     const cycleKey = expectedCycleKey;
-    const yearOfStudy = await getYearOfStudySnapshot(calendar);
+    const yearOfStudy = await getYearOfStudySnapshot(calendar, session);
 
     const historyEntry = {
       field: 'currentSemesterEndDate',
@@ -250,6 +303,7 @@ export async function transitionCalendar(calendar: any, now: Date): Promise<void
         },
         $push: { dateHistory: historyEntry },
       },
+      session ? { session } : undefined,
     );
 
     if (result.modifiedCount === 1) {
@@ -324,17 +378,26 @@ export async function transitionCalendar(calendar: any, now: Date): Promise<void
   // semester/year begins. Never clear units after the new period starts.
   const cutoffDate = subtractCalendarDays(date, 7);
   if (today >= cutoffDate) {
-    await archiveCompletedAcademicPeriod(
+    const archived = await archiveCompletedAcademicPeriod(
       calendar,
       year,
       completed,
       now,
+      session,
     );
+
+    if (!archived && today >= date) {
+      console.warn(
+        '[AcademicCalendarLifecycle] Course-unit archival conflicted; postponing semester start:',
+        calendar._id.toString(),
+      );
+      return;
+    }
   }
 
   if (today < date) return;
 
-  const yearOfStudy = await getYearOfStudySnapshot(calendar);
+  const yearOfStudy = await getYearOfStudySnapshot(calendar, session);
 
   const historyEntry = {
     field,
@@ -382,6 +445,7 @@ export async function transitionCalendar(calendar: any, now: Date): Promise<void
       $unset: unset,
       $push: { dateHistory: historyEntry },
     },
+    session ? { session } : undefined,
   );
 
   if (result.modifiedCount === 1) {
@@ -399,6 +463,12 @@ export async function processAcademicCalendarTransitions(): Promise<void> {
   running = true;
 
   try {
+    const token = await obtainOwnership();
+    if (!token) {
+      lastProcessedId = null;
+      return;
+    }
+
     const eligibilityFilter = {
       $or: [
         {
@@ -424,7 +494,6 @@ export async function processAcademicCalendarTransitions(): Promise<void> {
       .limit(BATCH_LIMIT);
 
     if (calendars.length === 0) {
-      // Wrap on the next sweep so records behind the cursor are revisited.
       lastProcessedId = null;
       return;
     }
@@ -434,8 +503,25 @@ export async function processAcademicCalendarTransitions(): Promise<void> {
 
     for (const calendar of calendars) {
       try {
-        await transitionCalendar(calendar, now);
+        const currentToken = await obtainOwnership();
+        if (!currentToken) {
+          lastProcessedId = null;
+          break;
+        }
+
+        await runWithWorkerOwnershipFence(currentToken, async (session: import('mongoose').ClientSession) => {
+          await transitionCalendar(calendar, now, session);
+        });
       } catch (error: any) {
+        if (error instanceof WorkerOwnershipLostError) {
+          ownershipToken = null;
+          lastProcessedId = null;
+          console.warn(
+            '[AcademicCalendarLifecycle] Ownership lost; stopping this batch.',
+          );
+          break;
+        }
+
         console.error(
           '[AcademicCalendarLifecycle] Calendar transition failed:',
           calendar._id.toString(),
@@ -468,5 +554,21 @@ export async function stopAcademicCalendarLifecycleWorker(): Promise<void> {
   const stop = stopWorker;
   stopWorker = null;
   await stop();
+
+  const token = ownershipToken;
+  ownershipToken = null;
+
+  if (token) {
+    try {
+      await releaseWorkerOwnership(token);
+    } catch (error: any) {
+      console.error(
+        '[AcademicCalendarLifecycle] Ownership release failed:',
+        error?.message || error,
+      );
+    }
+  }
+
+  lastProcessedId = null;
   workerStarted = false;
 }

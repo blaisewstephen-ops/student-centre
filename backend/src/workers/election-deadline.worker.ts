@@ -1,5 +1,16 @@
 import { startWorkerLoop } from './worker-lifecycle';
 import {
+  acquireWorkerOwnership,
+  releaseWorkerOwnership,
+  renewWorkerOwnership,
+  type WorkerOwnershipToken,
+} from '../services/worker-ownership.service';
+import {
+  runWithWorkerOwnershipFence,
+  WorkerOwnershipLostError,
+} from '../services/worker-ownership-fence.service';
+import { NODE_WORKER_OWNER_ID } from './worker-runtime-identity';
+import {
   notifyEligibleElectionStudents,
   notifyElectionWinner,
 } from '../utils/election-notifications';
@@ -10,10 +21,48 @@ import {
 } from '../services/election.service';
 
 const INTERVAL_MS = 30 * 1000;
+const OWNERSHIP_LEASE_MS = 90 * 1000;
+const WORKER_NAME = 'election-deadline';
 
 let workerStarted = false;
 let stopWorker: (() => Promise<void>) | null = null;
 let sweepRunning = false;
+let ownershipToken: WorkerOwnershipToken | null = null;
+
+async function obtainOwnership(): Promise<WorkerOwnershipToken | null> {
+  if (ownershipToken) {
+    ownershipToken = await renewWorkerOwnership(
+      ownershipToken,
+      OWNERSHIP_LEASE_MS
+    );
+    return ownershipToken;
+  }
+
+  ownershipToken = await acquireWorkerOwnership({
+    workerName: WORKER_NAME,
+    ownerType: 'node',
+    ownerId: NODE_WORKER_OWNER_ID,
+    leaseDurationMs: OWNERSHIP_LEASE_MS,
+  });
+
+  return ownershipToken;
+}
+
+async function runFenced<T>(
+  operation: (session: import('mongoose').ClientSession) => Promise<T>
+): Promise<T | null> {
+  const token = await obtainOwnership();
+  if (!token) return null;
+  return runWithWorkerOwnershipFence(token, operation);
+}
+
+function handleOwnershipLoss(error: unknown): boolean {
+  if (!(error instanceof WorkerOwnershipLostError)) return false;
+
+  ownershipToken = null;
+  console.warn('[Election Worker] Ownership lost; stopping this sweep.');
+  return true;
+}
 
 export async function runElectionDeadlineSweep(): Promise<void> {
   if (sweepRunning) return;
@@ -21,9 +70,10 @@ export async function runElectionDeadlineSweep(): Promise<void> {
   sweepRunning = true;
 
   try {
+    if (!(await obtainOwnership())) return;
+
     const now = new Date();
 
-    // Close expired aspirant registration and open the 48-hour voting period.
     try {
       const expiredRegistrations = await Election.find({
         status: 'registration',
@@ -31,10 +81,17 @@ export async function runElectionDeadlineSweep(): Promise<void> {
       }).select('_id');
 
       for (const election of expiredRegistrations) {
+        if (!ownershipToken) return;
+
         try {
-          const updated = await closeRegistrationAndOpenVoting(
-            election._id.toString()
+          const updated = await runFenced((session) =>
+            closeRegistrationAndOpenVoting(
+              election._id.toString(),
+              session
+            )
           );
+
+          if (!updated) return;
 
           const positionLabel =
             updated.position === 'class_representative'
@@ -61,6 +118,7 @@ export async function runElectionDeadlineSweep(): Promise<void> {
             `[Election Worker] Registration processed: ${election._id}`
           );
         } catch (error) {
+          if (handleOwnershipLoss(error)) return;
           console.error(
             `[Election Worker] Registration transition failed: ${election._id}`,
             error
@@ -68,10 +126,12 @@ export async function runElectionDeadlineSweep(): Promise<void> {
         }
       }
     } catch (error) {
+      if (handleOwnershipLoss(error)) return;
       console.error('[Election Worker] Registration scan failed:', error);
     }
 
-    // Finalize expired voting and recover older elections awaiting lecturer/admin review.
+    if (!ownershipToken) return;
+
     try {
       const expiredVoting = await Election.find({
         status: { $in: ['voting', 'lecturer_pending', 'admin_review'] },
@@ -80,10 +140,14 @@ export async function runElectionDeadlineSweep(): Promise<void> {
       }).select('_id');
 
       for (const election of expiredVoting) {
+        if (!ownershipToken) return;
+
         try {
-          const updated = await finalizeStudentElection(
-            election._id.toString()
+          const updated = await runFenced((session) =>
+            finalizeStudentElection(election._id.toString(), session)
           );
+
+          if (!updated) return;
 
           if (updated.status === 'no_winner') {
             const positionLabel =
@@ -103,6 +167,7 @@ export async function runElectionDeadlineSweep(): Promise<void> {
             `[Election Worker] Voting result processed: ${election._id}`
           );
         } catch (error) {
+          if (handleOwnershipLoss(error)) return;
           console.error(
             `[Election Worker] Voting finalization failed: ${election._id}`,
             error
@@ -110,9 +175,12 @@ export async function runElectionDeadlineSweep(): Promise<void> {
         }
       }
     } catch (error) {
+      if (handleOwnershipLoss(error)) return;
       console.error('[Election Worker] Voting scan failed:', error);
     }
-    // Deliver winner-only congratulations and the separate unit-wide announcement.
+
+    if (!ownershipToken) return;
+
     try {
       const completedElections = await Election.find({
         status: 'completed',
@@ -123,6 +191,8 @@ export async function runElectionDeadlineSweep(): Promise<void> {
         .populate('winningCandidate', 'displayName username avatarUrl');
 
       for (const election of completedElections) {
+        if (!ownershipToken) return;
+
         try {
           const winner = election.winningCandidate as unknown as {
             _id?: { toString(): string };
@@ -153,6 +223,7 @@ export async function runElectionDeadlineSweep(): Promise<void> {
             `${winnerName} is now your ${positionLabel} for ${election.unit}. ` +
             "Let's cooperate, support our new student leader and congratulate them!";
 
+          // Notifications stay outside transactions and retain their dedupe keys.
           await notifyElectionWinner(
             election._id.toString(),
             winnerId,
@@ -167,19 +238,27 @@ export async function runElectionDeadlineSweep(): Promise<void> {
             { pushTitle: 'Your new student leader has been elected' }
           );
 
-          await Election.updateOne(
-            {
-              _id: election._id,
-              status: 'completed',
-              winnerNotificationsSentAt: { $exists: false },
-            },
-            { $set: { winnerNotificationsSentAt: new Date() } }
+          const markerResult = await runFenced((session) =>
+            Election.updateOne(
+              {
+                _id: election._id,
+                status: 'completed',
+                winnerNotificationsSentAt: { $exists: false },
+              },
+              { $set: { winnerNotificationsSentAt: new Date() } },
+              { session }
+            )
           );
 
-          console.log(
-            `[Election Worker] Winner notifications processed: ${election._id}`
-          );
+          if (!markerResult) return;
+
+          if (markerResult.modifiedCount === 1) {
+            console.log(
+              `[Election Worker] Winner notifications processed: ${election._id}`
+            );
+          }
         } catch (error) {
+          if (handleOwnershipLoss(error)) return;
           console.error(
             `[Election Worker] Winner notifications failed: ${election._id}`,
             error
@@ -187,9 +266,12 @@ export async function runElectionDeadlineSweep(): Promise<void> {
         }
       }
     } catch (error) {
+      if (handleOwnershipLoss(error)) return;
       console.error('[Election Worker] Completed-election scan failed:', error);
     }
-
+  } catch (error) {
+    if (handleOwnershipLoss(error)) return;
+    console.error('[Election Worker] Sweep failed:', error);
   } finally {
     sweepRunning = false;
   }
@@ -201,7 +283,11 @@ export function startElectionDeadlineWorker(): void {
   workerStarted = true;
   console.log('[Election Worker] Worker started.');
 
-  stopWorker = startWorkerLoop(runElectionDeadlineSweep, INTERVAL_MS, 'Election Worker');
+  stopWorker = startWorkerLoop(
+    runElectionDeadlineSweep,
+    INTERVAL_MS,
+    'Election Worker'
+  );
 }
 
 export async function stopElectionDeadlineWorker(): Promise<void> {
@@ -209,6 +295,15 @@ export async function stopElectionDeadlineWorker(): Promise<void> {
 
   const stop = stopWorker;
   stopWorker = null;
-  await stop();
-  workerStarted = false;
+
+  try {
+    await stop();
+
+    if (ownershipToken) {
+      await releaseWorkerOwnership(ownershipToken);
+    }
+  } finally {
+    ownershipToken = null;
+    workerStarted = false;
+  }
 }

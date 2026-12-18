@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import mongoose from 'mongoose';
 
 import { AcademicCalendar } from '../../src/models/AcademicCalendar';
 import { AcademicProfile } from '../../src/models/AcademicProfile';
-import { transitionCalendar } from '../../src/workers/academic-calendar-lifecycle.worker';
+import { WorkerOwnership } from '../../src/models/WorkerOwnership';
+import {
+  processAcademicCalendarTransitions,
+  transitionCalendar,
+} from '../../src/workers/academic-calendar-lifecycle.worker';
 
 function fixture(overrides: Record<string, any> = {}) {
   return {
@@ -466,4 +471,131 @@ test('uses the old academic year and final semester key before a new academic ye
   assert.equal(inspectedUpdate.$push.academicHistory.academicYear, '2026/2027');
   assert.equal(inspectedUpdate.$push.academicHistory.yearOfStudy, 'Year 2');
   assert.equal(inspectedUpdate.$push.academicHistory.semester, 2);
+});
+
+
+test('semester start is postponed when course-unit archival compare-and-set conflicts', async (t) => {
+  let calendarWrites = 0;
+
+  t.mock.method(AcademicProfile as any, 'findOne', async () => ({
+    _id: 'profile-archive-conflict',
+    __v: 3,
+    yearOfStudy: 'Year 2',
+    mainUnits: ['Mathematics'],
+    commonUnits: [],
+    otherUnits: [],
+    unitDetails: [],
+    academicHistory: [],
+  }));
+
+  t.mock.method(AcademicProfile as any, 'updateOne', async () => ({
+    matchedCount: 0,
+    modifiedCount: 0,
+  }));
+
+  t.mock.method(AcademicCalendar as any, 'updateOne', async () => {
+    calendarWrites += 1;
+    return { modifiedCount: 1 };
+  });
+
+  await transitionCalendar(
+    fixture({
+      semesterStatus: 'holiday',
+      currentSemester: undefined,
+      user: 'user-archive-conflict',
+      lastCompletedSemester: 1,
+      nextSemesterStartDate: '2027-01-10',
+      nextSemesterStartDateSource: 'student',
+      nextSemesterStartCycleKey: '2026/2027-S2',
+    }),
+    new Date('2027-01-10T01:00:00.000Z')
+  );
+
+  assert.equal(calendarWrites, 0);
+});
+
+test('lifecycle worker does not scan or process calendars when ownership is denied', async (t) => {
+  let calendarScans = 0;
+
+  t.mock.method(
+    WorkerOwnership as any,
+    'findOneAndUpdate',
+    async () => null
+  );
+
+  t.mock.method(AcademicCalendar as any, 'find', () => {
+    calendarScans += 1;
+    throw new Error('Calendar scan must not run without ownership');
+  });
+
+  await processAcademicCalendarTransitions();
+
+  assert.equal(calendarScans, 0);
+});
+
+test('lifecycle worker stops before transition writes when its transaction fence is lost', async (t) => {
+  let calendarWrites = 0;
+  let profileReads = 0;
+  let fenceChecks = 0;
+
+  const ownershipRecord = {
+    workerName: 'academic-calendar-lifecycle',
+    ownerType: 'node' as const,
+    ownerId: 'academic-calendar-lifecycle-test-owner',
+    generation: 1,
+    leaseUntil: new Date(Date.now() + 90_000),
+    lastHeartbeatAt: new Date(),
+  };
+
+  const calendar = {
+    _id: { toString: () => 'lifecycle-calendar-fence-test' },
+  };
+
+  const query = {
+    sort() {
+      return this;
+    },
+    limit: async () => [calendar],
+  };
+
+  const session = {
+    withTransaction: async (operation: () => Promise<unknown>) => operation(),
+    endSession: async () => {},
+  };
+
+  t.mock.method(
+    WorkerOwnership as any,
+    'findOneAndUpdate',
+    async () => ownershipRecord
+  );
+
+  t.mock.method(
+    WorkerOwnership as any,
+    'updateOne',
+    async () => {
+      fenceChecks += 1;
+      return { matchedCount: 0 };
+    }
+  );
+
+  t.mock.method(mongoose, 'startSession', async () => session);
+  t.mock.method(AcademicCalendar as any, 'find', () => query);
+
+  t.mock.method(AcademicCalendar as any, 'updateOne', async () => {
+    calendarWrites += 1;
+    return { modifiedCount: 1 };
+  });
+
+  t.mock.method(AcademicProfile as any, 'findOne', async () => {
+    profileReads += 1;
+    return null;
+  });
+
+  t.mock.method(console, 'warn', () => {});
+
+  await processAcademicCalendarTransitions();
+
+  assert.ok(fenceChecks >= 1, 'the transaction ownership fence should be checked');
+  assert.equal(calendarWrites, 0, 'calendar transition writes must not run');
+  assert.equal(profileReads, 0, 'profile archival reads must not run');
 });
