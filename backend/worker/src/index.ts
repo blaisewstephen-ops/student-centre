@@ -41,9 +41,9 @@ export class StudentCentreApi extends DurableObject<Env> {
 
         await dbModule.connectDB();
 
-        const server = appModule.default.listen(3000);
+        appModule.default.listen(3000);
 
-        return httpServerHandler(server) as ExpressFetchHandler;
+        return httpServerHandler({ port: 3000 }) as ExpressFetchHandler;
       })().catch((error) => {
         this.handlerPromise = undefined;
         throw error;
