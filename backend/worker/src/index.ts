@@ -54,14 +54,27 @@ export class StudentCentreApi extends DurableObject<Env> {
   }
 
   async fetch(request: Request): Promise<Response> {
+    let failurePhase = "express-initialization";
+
     try {
       const handler = await this.getExpressHandler();
+      failurePhase = "http-bridge-request";
       return await handler(request);
     } catch (error) {
-      console.error(
-        "[StudentCentreApi] Initialization or request failed:",
-        error instanceof Error ? error.message : "Unknown error"
-      );
+      const details = error instanceof Error
+        ? {
+            name: error.name,
+            message: error.message,
+            stack: error.stack
+          }
+        : { message: String(error) };
+
+      console.error("[StudentCentreApi] Request failed:", {
+        phase: failurePhase,
+        method: request.method,
+        path: new URL(request.url).pathname,
+        ...details
+      });
 
       return jsonResponse(
         { message: "API temporarily unavailable." },
