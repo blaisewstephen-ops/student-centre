@@ -7,23 +7,64 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
-      "environment": "development"
+      "environment": "development",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://student-centre-api.brilliant-blaise-stephen.workers.dev",
+        "EXPO_PUBLIC_AUTH_MODE": "firebase",
+        "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyAUux51ceJF3Fk1Hx5PrzjvjE0wPa898j0",
+        "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "student-centre01.firebaseapp.com",
+        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "student-centre01",
+        "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET": "student-centre01.firebasestorage.app",
+        "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID": "883293758915",
+        "EXPO_PUBLIC_FIREBASE_APP_ID": "1:883293758915:web:14b1467182613293708976"
+      }
     },
     "preview": {
       "distribution": "internal",
       "environment": "development",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://student-centre-api.brilliant-blaise-stephen.workers.dev",
+        "EXPO_PUBLIC_AUTH_MODE": "firebase",
+        "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyAUux51ceJF3Fk1Hx5PrzjvjE0wPa898j0",
+        "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "student-centre01.firebaseapp.com",
+        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "student-centre01",
+        "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET": "student-centre01.firebasestorage.app",
+        "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID": "883293758915",
+        "EXPO_PUBLIC_FIREBASE_APP_ID": "1:883293758915:web:14b1467182613293708976"
       }
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://student-centre-api.brilliant-blaise-stephen.workers.dev",
+        "EXPO_PUBLIC_AUTH_MODE": "firebase",
+        "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyAUux51ceJF3Fk1Hx5PrzjvjE0wPa898j0",
+        "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "student-centre01.firebaseapp.com",
+        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "student-centre01",
+        "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET": "student-centre01.firebasestorage.app",
+        "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID": "883293758915",
+        "EXPO_PUBLIC_FIREBASE_APP_ID": "1:883293758915:web:14b1467182613293708976"
+      },
+      "environment": "production"
     },
     "production-apk": {
       "distribution": "internal",
       "environment": "production",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://student-centre-api.brilliant-blaise-stephen.workers.dev",
+        "EXPO_PUBLIC_AUTH_MODE": "firebase",
+        "EXPO_PUBLIC_FIREBASE_API_KEY": "AIzaSyAUux51ceJF3Fk1Hx5PrzjvjE0wPa898j0",
+        "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN": "student-centre01.firebaseapp.com",
+        "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "student-centre01",
+        "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET": "student-centre01.firebasestorage.app",
+        "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID": "883293758915",
+        "EXPO_PUBLIC_FIREBASE_APP_ID": "1:883293758915:web:14b1467182613293708976"
       }
     }
   },
