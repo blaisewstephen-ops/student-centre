@@ -3,7 +3,20 @@
   "name": "student-centre-api",
   "main": "worker/src/index.ts",
   "compatibility_date": "2026-12-17",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "workers_dev": true,
+  "keep_vars": true,
+  "vars": {
+    "APP_SCHEME": "studentscentre",
+    "CLOUDINARY_CLOUD_NAME": "djqp5t32g",
+    "EMAIL_FROM": "Student Centre <onboarding@resend.dev>",
+    "FIREBASE_WEB_API_KEY": "AIzaSyAUux51ceJF3Fk1Hx5PrzjvjE0wPa898j0",
+    "LIVEKIT_URL": "wss://student-centre-mm1ce2tl.livekit.cloud",
+    "NODE_ENV": "production",
+    "R2_BUCKET_NAME": "students-centre-library"
+  },
   "durable_objects": {
     "bindings": [
       {
