@@ -56,7 +56,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
 
     const socket = io(SERVER_BASE_URL, {
       auth: { token },
-      transports: ['websocket', 'polling'],
+      transports: ['polling'],
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,

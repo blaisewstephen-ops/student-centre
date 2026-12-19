@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { handleAsNodeRequest } from "cloudflare:node";
+import http from "node:http";
 
 interface Env {
   STUDENT_CENTRE_API: DurableObjectNamespace<StudentCentreApi>;
@@ -31,14 +32,29 @@ export class StudentCentreApi extends DurableObject<Env> {
   private initializeExpress(): Promise<void> {
     if (!this.initializationPromise) {
       this.initializationPromise = (async () => {
-        const [appModule, dbModule] = await Promise.all([
+        const [appModule, dbModule, socketLib, socketInit] = await Promise.all([
           import("../../src/app"),
-          import("../../src/config/db")
+          import("../../src/config/db"),
+          import("socket.io"),
+          import("../../src/sockets")
         ]);
 
         await dbModule.connectDB();
 
-        appModule.default.listen(3000);
+        const app = appModule.default;
+        const httpServer = http.createServer(app);
+        const io = new socketLib.Server(httpServer, {
+          transports: ["polling"],
+          cors: { origin: "*", methods: ["GET", "POST"] }
+        });
+
+        app.set("io", io);
+        socketInit.initSockets(io);
+
+        await new Promise<void>((resolve, reject) => {
+          httpServer.once("error", reject);
+          httpServer.listen(3000, () => resolve());
+        });
       })().catch((error) => {
         this.initializationPromise = undefined;
         throw error;
