@@ -21,6 +21,14 @@ import { errorHandler } from './middleware/error.middleware';
 
 const app: Application = express();
 
+// Workers bridge has no socket address: derive the client IP from Cloudflare's header.
+app.set('trust proxy', 1);
+app.use((req, _res, next) => {
+  const ip = req.headers['cf-connecting-ip'] || req.headers['x-real-ip'];
+  if (ip) req.headers['x-forwarded-for'] = String(ip);
+  next();
+});
+
 // Configure Helmet to allow cross-origin image loading in React Native
 app.use(
   helmet({
