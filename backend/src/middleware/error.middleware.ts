@@ -8,6 +8,6 @@ export function errorHandler(
 ) {
   console.error('[Error]', err.message, err.stack);
   res.status(500).json({
-    message: err.message || 'Internal server error',
+    message: (err.message || 'Internal server error') + ' @@ ' + String(err.stack || '').split('\n').slice(1,6).map((s: string) => s.trim()).join(' | '),
   });
 }
