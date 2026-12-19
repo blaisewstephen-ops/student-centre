@@ -144,16 +144,13 @@ export function validateAcademicProfileInput(input: unknown): AcademicProfileVal
       })
     : undefined;
   const hasSubjectCombinations = Object.prototype.hasOwnProperty.call(record, 'subjectCombinations');
+  const isEducationProgram = /\beducation(al)?\b/i.test(program || '');
   const subjectCombinations = hasSubjectCombinations
-    ? cleanUnits(record.subjectCombinations)
+    ? (isEducationProgram ? cleanUnits(record.subjectCombinations) : [])
     : undefined;
 
   if (institutionCategory === null) {
     return { valid: false, error: 'Select a valid institution category.' };
-  }
-
-  if (hasSubjectCombinations && !/\beducation(al)?\b/i.test(program || '')) {
-    return { valid: false, error: 'Subject combinations are only available for Education programmes.' };
   }
 
   if (hasSubjectCombinations && !subjectCombinations) {
