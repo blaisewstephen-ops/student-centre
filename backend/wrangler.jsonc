@@ -8,6 +8,7 @@
   ],
   "workers_dev": true,
   "keep_vars": true,
+  "triggers": { "crons": ["* * * * *"] },
   "vars": {
     "APP_SCHEME": "studentscentre",
     "CLOUDINARY_CLOUD_NAME": "djqp5t32g",

@@ -64,6 +64,69 @@ export class StudentCentreApi extends DurableObject<Env> {
     return this.initializationPromise;
   }
 
+  private jobsRunning = false;
+
+  async runJobs(): Promise<void> {
+    if (this.jobsRunning) return;
+    this.jobsRunning = true;
+    const startedAt = Date.now();
+
+    try {
+      await this.initializeExpress();
+
+      const [reminders, elections, calls, calendar, campaigns, reconciliation, cleanup] =
+        await Promise.all([
+          import("../../src/workers/event-reminder.worker"),
+          import("../../src/workers/election-deadline.worker"),
+          import("../../src/workers/call-invitation-expiry.worker"),
+          import("../../src/workers/academic-calendar-lifecycle.worker"),
+          import("../../src/workers/academic-campaign-delivery.worker"),
+          import("../../src/workers/academic-campaign-reconciliation.worker"),
+          import("../../src/workers/message-attachment-cleanup.worker")
+        ]);
+
+      const run = async (name: string, task: () => Promise<unknown>) => {
+        try {
+          await task();
+        } catch (error) {
+          console.error(
+            `[Jobs] ${name} failed:`,
+            error instanceof Error ? error.message : String(error)
+          );
+        }
+      };
+
+      await run("event-reminders", async () => {
+        for (let i = 0; i < 50; i++) {
+          if (!(await reminders.processOneDueReminder())) break;
+        }
+      });
+      await run("ended-events", () => reminders.processDueEndedEvents());
+      await run("ended-pushes", () => reminders.processPendingEndedPushes());
+      await run("timetable-event-sync", () => reminders.processPendingTimetableEventSyncs());
+      await run("election-deadlines", () => elections.runElectionDeadlineSweep());
+      await run("call-invitation-expiry", () => calls.runCallInvitationExpirySweep());
+      await run("calendar-transitions", () => calendar.processAcademicCalendarTransitions());
+      await run("campaign-delivery", () => campaigns.processDueAcademicCampaigns());
+      await run("attachment-cleanup", () => cleanup.processMessageAttachmentCleanup());
+
+      if (new Date().getUTCMinutes() % 10 === 0) {
+        await run("campaign-reconciliation", () =>
+          reconciliation.reconcileAcademicCalendarHistory()
+        );
+      }
+
+      console.log(`[Jobs] tick complete in ${Date.now() - startedAt}ms`);
+    } catch (error) {
+      console.error(
+        "[Jobs] tick aborted:",
+        error instanceof Error ? error.message : String(error)
+      );
+    } finally {
+      this.jobsRunning = false;
+    }
+  }
+
   async fetch(request: Request): Promise<Response> {
     let failurePhase = "express-initialization";
 
@@ -96,6 +159,15 @@ export class StudentCentreApi extends DurableObject<Env> {
 }
 
 export default {
+  async scheduled(
+    _controller: ScheduledController,
+    env: Env,
+    ctx: ExecutionContext
+  ): Promise<void> {
+    const id = env.STUDENT_CENTRE_API.idFromName("student-centre-api");
+    ctx.waitUntil(env.STUDENT_CENTRE_API.get(id).runJobs());
+  },
+
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
