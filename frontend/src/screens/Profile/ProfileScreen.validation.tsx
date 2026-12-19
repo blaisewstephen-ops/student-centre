@@ -771,17 +771,9 @@ Object.entries(downloadsByUnit).map(([unit, items]) => {
 <Ionicons name="cloud-download-outline" size={42} color={colors.textSecondary} />
 <Text style={styles.downloadsEmptyTitle}>No downloads yet</Text>
 <Text style={styles.downloadsEmptyText}>
-Files you save from Library will appear here, organized by course unit.
+Your downloads will appear here
 </Text>
-<TouchableOpacity
-style={styles.browseLibraryButton}
-onPress={() => navigation.navigate('MainTabs', {
-screen: 'AppTabs',
-params: { screen: 'LibraryTab' },
-})}
->
-<Text style={styles.browseLibraryButtonText}>Go to Library</Text>
-</TouchableOpacity>
+
 </View>
 )}
 </View>
