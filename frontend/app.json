@@ -18,7 +18,8 @@
       "bundleIdentifier": "com.blaisestephen.studentcentre",
       "associatedDomains": [
         "applinks:studentscentre.app"
-      ]
+      ],
+      "bitcode": false
     },
     "android": {
       "adaptiveIcon": {
@@ -56,14 +57,27 @@
           ]
         }
       ],
-      "googleServicesFile": "./google-services.json"
+      "googleServicesFile": "./google-services.json",
+      "permissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.DOWNLOAD_WITHOUT_NOTIFICATION",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.CAMERA",
+        "android.permission.INTERNET",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WAKE_LOCK",
+        "android.permission.BLUETOOTH"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
     "extra": {
       "eas": {
-        "projectId": "95d69a3d-2b35-4883-a67e-3630a36f1b83"
+        "projectId": "01991629-82f4-4d62-a8e0-2f12540eef03"
       }
     },
     "plugins": [
@@ -102,6 +116,7 @@
         }
       ],
       "@react-native-google-signin/google-signin"
-    ]
+    ],
+    "owner": "student-centre"
   }
 }

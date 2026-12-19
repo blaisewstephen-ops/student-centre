@@ -181,7 +181,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 28,
     fontWeight: '700',
-    color: colors.textPrimary,
+    color: colors.primary,
     textAlign: 'center',
     marginBottom: 4,
   },
@@ -264,6 +264,7 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   googleButtonText: {
+    marginLeft: 10,
     color: colors.textPrimary,
     fontSize: 15,
     fontWeight: '600',

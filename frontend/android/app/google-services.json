@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "883293758915-d8bh70mqdlj5f4ro49o0kk58dujaj2f5.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.blaisestephen.studentcentre",
+            "certificate_hash": "f477d5a4b520c3845334cbdfe45cde2110c6a68b"
+          }
+        },
+        {
           "client_id": "883293758915-p71qe6fst9qe0cbkv4hl6b55b7rth3o2.apps.googleusercontent.com",
           "client_type": 3
         }

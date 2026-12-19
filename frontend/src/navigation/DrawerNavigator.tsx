@@ -162,6 +162,7 @@ export default function DrawerNavigator() {
       )}
       screenOptions={{
         headerShown: false,
+        drawerStyle: { backgroundColor: colors.background },
         drawerActiveTintColor: colors.primary,
         drawerActiveBackgroundColor: `${colors.primary}1A`,
         drawerInactiveTintColor:
