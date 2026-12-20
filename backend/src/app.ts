@@ -46,10 +46,10 @@ if (process.env.NODE_ENV !== 'production') {
   app.use(morgan('dev'));
 }
 
+app.use(shareRoutes);
+
 app.get('/health', (_req, res) => {
   res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
-
-app.use(shareRoutes);
 });
 
 app.use('/api/auth', authRoutes);
