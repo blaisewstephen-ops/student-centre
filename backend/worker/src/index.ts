@@ -2,6 +2,9 @@ import { DurableObject } from "cloudflare:workers";
 import { handleAsNodeRequest } from "cloudflare:node";
 import http from "node:http";
 
+// Bump the suffix to force a fresh Durable Object instance on the next deploy.
+const DO_INSTANCE_NAME = "student-centre-api-v2";
+
 interface Env {
   STUDENT_CENTRE_API: DurableObjectNamespace<StudentCentreApi>;
 }
@@ -164,7 +167,7 @@ export default {
     env: Env,
     ctx: ExecutionContext
   ): Promise<void> {
-    const id = env.STUDENT_CENTRE_API.idFromName("student-centre-api");
+    const id = env.STUDENT_CENTRE_API.idFromName(DO_INSTANCE_NAME);
     ctx.waitUntil(env.STUDENT_CENTRE_API.get(id).runJobs());
   },
 
@@ -192,9 +195,7 @@ export default {
     }
 
     try {
-      const id = env.STUDENT_CENTRE_API.idFromName(
-        "student-centre-api"
-      );
+      const id = env.STUDENT_CENTRE_API.idFromName(DO_INSTANCE_NAME);
 
       const api = env.STUDENT_CENTRE_API.get(id);
       return await api.fetch(request);
