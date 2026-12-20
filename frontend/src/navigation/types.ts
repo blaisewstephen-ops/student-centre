@@ -78,7 +78,7 @@ export type RootStackParamList = {
       | 'election_winner_congratulations'
       | 'election_leader_announcement';
   } | undefined;
-  Call: { callId: string };
+  Call: { callId: string; autoAction?: 'accept' | 'decline' };
   EventConference: {
     eventId: string;
     eventTitle: string;

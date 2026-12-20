@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import './src/utils/immersive';
 import { LogBox } from 'react-native';
 import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -10,6 +11,7 @@ import type { LinkingOptions } from '@react-navigation/native';
 import { AuthProvider } from './src/context/AuthContext';
 import { SocketProvider } from './src/context/SocketContext';
 import { NotificationProvider } from './src/context/NotificationContext';
+import { CallSessionProvider } from './src/context/CallSessionContext';
 import RootNavigator from './src/navigation/RootNavigator';
 import CallNotificationRouter from './src/navigation/CallNotificationRouter';
 import { RootStackParamList } from './src/navigation/types';
@@ -47,10 +49,16 @@ export default function App() {
             <NotificationProvider>
               <StatusBar style="light" />
 
+              <CallSessionProvider
+                onOpenCall={(callId) => {
+                  if (navigationRef.isReady()) navigationRef.navigate('Call', { callId });
+                }}
+              >
               <NavigationContainer ref={navigationRef} linking={linking} onReady={() => setNavigationReady(true)}>
                 <RootNavigator />
                 <CallNotificationRouter navigationRef={navigationRef} navigationReady={navigationReady} />
               </NavigationContainer>
+              </CallSessionProvider>
             </NotificationProvider>
           </SocketProvider>
         </AuthProvider>

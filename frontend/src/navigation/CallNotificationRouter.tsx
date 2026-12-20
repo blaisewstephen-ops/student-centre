@@ -16,6 +16,7 @@ const PENDING_DISCUSSION_KEY = 'pendingDiscussionNotification';
 const PENDING_ELECTION_KEY = 'pendingElectionNotification';
 const PENDING_ACADEMIC_CALENDAR_KEY = 'pendingAcademicCalendarNotification';
 const PENDING_ACADEMIC_CAMPAIGN_KEY = 'pendingAcademicCampaignNotificationId';
+const PENDING_CALL_ACTION_KEY = 'pendingCallNotificationAction';
 
 type ElectionNotificationType = NonNullable<
   RootStackParamList['Election']
@@ -213,6 +214,15 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
       }
 
       try {
+        const callActionId = response.actionIdentifier;
+        const callAction =
+          callActionId === 'accept_call' ? 'accept' :
+          callActionId === 'decline_call' ? 'decline' : '';
+        if (callAction) {
+          await AsyncStorage.setItem(PENDING_CALL_ACTION_KEY, `${callId}:${callAction}`);
+        } else {
+          await AsyncStorage.removeItem(PENDING_CALL_ACTION_KEY);
+        }
         await AsyncStorage.setItem(PENDING_CALL_KEY, callId);
         if (mounted) setPendingCallId(callId);
         Notifications.clearLastNotificationResponse();
@@ -421,7 +431,15 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
 
         await AsyncStorage.removeItem(PENDING_CALL_KEY);
         setPendingCallId(null);
-        navigationRef.navigate('Call', { callId: pendingCallId });
+        const savedCallAction = await AsyncStorage.getItem(PENDING_CALL_ACTION_KEY);
+        await AsyncStorage.removeItem(PENDING_CALL_ACTION_KEY);
+        const autoAction =
+          savedCallAction === `${pendingCallId}:accept` ? 'accept' :
+          savedCallAction === `${pendingCallId}:decline` ? 'decline' : undefined;
+        navigationRef.navigate(
+          'Call',
+          autoAction ? { callId: pendingCallId, autoAction } : { callId: pendingCallId }
+        );
       } catch (error: any) {
         const status = error?.response?.status;
 

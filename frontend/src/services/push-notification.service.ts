@@ -72,6 +72,19 @@ export async function registerPushNotifications(): Promise<boolean> {
       });
     }
 
+    await Notifications.setNotificationCategoryAsync('incoming_call', [
+      {
+        identifier: 'decline_call',
+        buttonTitle: 'Decline',
+        options: { opensAppToForeground: true, isDestructive: true },
+      },
+      {
+        identifier: 'accept_call',
+        buttonTitle: 'Accept',
+        options: { opensAppToForeground: true },
+      },
+    ]);
+
     let permission = await Notifications.getPermissionsAsync();
 
     if (!permission.granted) {

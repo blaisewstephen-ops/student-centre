@@ -20,6 +20,9 @@ import {
   useTracks,
 } from '@livekit/react-native';
 import { Track } from 'livekit-client';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useCallSession } from '../../context/CallSessionContext';
+import { getMediaUrl } from '../../services/api';
 
 import { useAuth } from '../../context/AuthContext';
 import {
@@ -33,8 +36,12 @@ import {
 } from '../../services/call.service';
 
 interface Props {
-  route: { params: { callId: string } };
-  navigation: { goBack: () => void };
+  route: { params: { callId: string; autoAction?: 'accept' | 'decline' } };
+  navigation: {
+    goBack: () => void;
+    canGoBack: () => boolean;
+    navigate: (name: string, params?: object) => void;
+  };
 }
 
 const COLORS = {
@@ -62,16 +69,29 @@ function getPersonId(
   return person._id || person.id || '';
 }
 
+const callHeaderButton = {
+  position: 'absolute' as const,
+  zIndex: 20,
+  width: 42,
+  height: 42,
+  borderRadius: 21,
+  backgroundColor: 'rgba(0,0,0,0.35)',
+  alignItems: 'center' as const,
+  justifyContent: 'center' as const,
+};
+
 function RoomControls({
   callType,
   onEnd,
   ending,
   roomError,
+  onMinimize,
 }: {
   callType: 'audio' | 'video';
   onEnd: () => void;
   ending: boolean;
   roomError: string;
+  onMinimize: () => void;
 }) {
   const {
     localParticipant,
@@ -80,6 +100,7 @@ function RoomControls({
   } = useLocalParticipant();
 
   const connectionState = useConnectionState();
+  const insets = useSafeAreaInsets();
   const [mediaBusy, setMediaBusy] = useState(false);
   const tracks = useTracks([Track.Source.Camera]);
 
@@ -163,8 +184,24 @@ function RoomControls({
         : 'Reconnecting…';
 
   return (
-    <SafeAreaView style={styles.roomSafe}>
+    <View style={[styles.roomSafe, { paddingTop: insets.top }]}>
       <View style={styles.roomContainer}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Minimise call"
+          onPress={onMinimize}
+          style={[callHeaderButton, { top: 10, left: 14 }]}
+        >
+          <Ionicons name="arrow-back" size={22} color={COLORS.white} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Minimise call to a bubble"
+          onPress={onMinimize}
+          style={[callHeaderButton, { top: callType === 'video' ? 168 : 64, right: 14 }]}
+        >
+          <Ionicons name="contract-outline" size={22} color={COLORS.white} />
+        </TouchableOpacity>
         {callType === 'video' ? (
           <View style={styles.videoArea}>
             {remoteTrack ? (
@@ -211,7 +248,7 @@ function RoomControls({
           </View>
         )}
 
-        <View style={styles.roomFooter}>
+        <View style={[styles.roomFooter, { paddingBottom: insets.bottom + 40 }]}>
           {callType === 'video' ? (
             <Text style={styles.connectionText}>{connectionLabel}</Text>
           ) : null}
@@ -274,117 +311,53 @@ function RoomControls({
           </View>
         </View>
       </View>
-    </SafeAreaView>
+    </View>
   );
 }
 
 function LiveCallRoom({
-  access,
   callType,
   onEnd,
   ending,
+  onMinimize,
 }: {
-  access: CallAccessTokenDto;
   callType: 'audio' | 'video';
   onEnd: () => void;
   ending: boolean;
+  onMinimize: () => void;
 }) {
-  const [audioReady, setAudioReady] = useState(false);
-  const [audioError, setAudioError] = useState('');
-  const [roomError, setRoomError] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-    let started = false;
-
-    const startAudio = async () => {
-      try {
-        await AudioSession.configureAudio({
-          android: {
-            preferredOutputList:
-              callType === 'video'
-                ? ['bluetooth', 'headset', 'speaker', 'earpiece']
-                : ['bluetooth', 'headset', 'earpiece', 'speaker'],
-            audioTypeOptions: AndroidAudioTypePresets.communication,
-          },
-          ios: {
-            defaultOutput: callType === 'video' ? 'speaker' : 'earpiece',
-          },
-        });
-
-        await AudioSession.startAudioSession();
-        started = true;
-
-        if (cancelled) {
-          await AudioSession.stopAudioSession();
-          return;
-        }
-
-        setAudioReady(true);
-      } catch (error: any) {
-        if (!cancelled) {
-          setAudioError(
-            error?.message || 'Could not initialize the call audio session.'
-          );
-        }
-      }
-    };
-
-    void startAudio();
-
-    return () => {
-      cancelled = true;
-      if (started) {
-        void AudioSession.stopAudioSession();
-      }
-    };
-  }, [callType]);
+  const { session, audioReady, audioError, roomError } = useCallSession();
 
   if (audioError) {
     return (
-      <SafeAreaView style={styles.roomSafe}>
+      <View style={styles.roomSafe}>
         <View style={styles.startupContainer}>
           <Ionicons name="alert-circle-outline" size={42} color={COLORS.white} />
           <Text style={styles.startupText}>{audioError}</Text>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
-  if (!audioReady) {
+  if (!session || !audioReady) {
     return (
-      <SafeAreaView style={styles.roomSafe}>
+      <View style={styles.roomSafe}>
         <View style={styles.startupContainer}>
           <ActivityIndicator size="large" color={COLORS.white} />
           <Text style={styles.startupText}>Preparing call audio…</Text>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
   return (
-    <LiveKitRoom
-      serverUrl={access.serverUrl}
-      token={access.token}
-      connect
-      audio
-      video={false}
-      onConnected={() => {
-        setRoomError('');
-      }}
-      onError={() => {
-        setRoomError(
-          'Connection interrupted. Checking your network and attempting to reconnect…'
-        );
-      }}
-    >
-      <RoomControls
-        callType={callType}
-        onEnd={onEnd}
-        ending={ending}
-        roomError={roomError}
-      />
-    </LiveKitRoom>
+    <RoomControls
+      callType={callType}
+      onEnd={onEnd}
+      ending={ending}
+      roomError={roomError}
+      onMinimize={onMinimize}
+    />
   );
 }
 
@@ -456,11 +429,14 @@ function RingingWaves() {
 }
 
 export default function CallScreen({ route, navigation }: Props) {
-  const { callId } = route.params;
+  const { callId, autoAction } = route.params;
   const { user } = useAuth();
+  const { session, startSession, setMinimized, endSession } = useCallSession();
 
   const [call, setCall] = useState<CallInvitationDto | null>(null);
-  const [tokenData, setTokenData] = useState<CallAccessTokenDto | null>(null);
+  const [tokenData, setTokenData] = useState<CallAccessTokenDto | null>(
+    session?.callId === callId ? session.access : null
+  );
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -528,6 +504,35 @@ export default function CallScreen({ route, navigation }: Props) {
     };
   }, [call?.status, callId, tokenData, tokenRetry]);
 
+  // Reopening from the bubble shows the room again; leaving minimises it.
+  useEffect(() => {
+    setMinimized(callId, false);
+    return () => setMinimized(callId, true);
+  }, [callId, setMinimized]);
+
+  // Hand the connection to the global call session once the call is active.
+  useEffect(() => {
+    if (call?.status !== 'active' || !tokenData || session?.callId === callId) {
+      return;
+    }
+    const other =
+      getPersonId(call.caller) === user?.id ? call.recipient : call.caller;
+    const otherObj: any = typeof other === 'string' ? null : other;
+    const avatar =
+      otherObj?.profilePicture ||
+      otherObj?.profileImageUrl ||
+      otherObj?.avatarUrl ||
+      otherObj?.avatar ||
+      null;
+    startSession({
+      callId,
+      callType: call.callType,
+      peerName: getPersonName(other),
+      peerAvatar: typeof avatar === 'string' ? getMediaUrl(avatar) : null,
+      access: tokenData,
+    });
+  }, [call, tokenData, session?.callId, callId, user?.id, startSession]);
+
   const handleAccept = async () => {
     if (busy) return;
     setBusy(true);
@@ -573,6 +578,7 @@ export default function CallScreen({ route, navigation }: Props) {
 
     try {
       const updated = await endCallInvitation(callId);
+      endSession();
       setCall(updated);
       setTokenData(null);
     } catch (err: any) {
@@ -595,13 +601,38 @@ export default function CallScreen({ route, navigation }: Props) {
     getPersonId(call.recipient) === user.id;
   const canAnswer = isRecipient && call?.status === 'ringing';
 
-  if (call?.status === 'active' && tokenData) {
+  const autoActionDone = React.useRef(false);
+  useEffect(() => {
+    if (!autoAction || autoActionDone.current || !canAnswer) return;
+    autoActionDone.current = true;
+    if (autoAction === 'accept') {
+      void handleAccept();
+    } else {
+      void handleDecline().then(() => {
+        if (navigation.canGoBack()) navigation.goBack();
+        else navigation.navigate('MainTabs');
+      });
+    }
+  }, [autoAction, canAnswer]);
+
+  const minimize = () => {
+    if (session?.callId !== callId) return;
+    setMinimized(callId, true);
+    if (navigation.canGoBack()) navigation.goBack();
+    else navigation.navigate('MainTabs');
+  };
+
+  const sessionHere = session?.callId === callId;
+  const callOver =
+    !!call && ['declined', 'expired', 'ended'].includes(call.status);
+
+  if (!callOver && (sessionHere || (call?.status === 'active' && tokenData))) {
     return (
       <LiveCallRoom
-        access={tokenData}
-        callType={call.callType}
+        callType={call?.callType ?? session?.callType ?? 'audio'}
         onEnd={handleEnd}
         ending={ending}
+        onMinimize={minimize}
       />
     );
   }
