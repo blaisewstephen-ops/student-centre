@@ -7,6 +7,7 @@ interface ExpoPushMessage {
   body: string;
   priority: 'high';
   channelId: string;
+  categoryId?: string;
   data: Record<string, string>;
 }
 
@@ -128,7 +129,8 @@ async function sendPushToUser(
   body: string,
   data: Record<string, string>,
   channelId: string = 'messages',
-  sound: string = 'default'
+  sound: string = 'default',
+  categoryId?: string
 ): Promise<void> {
   try {
     const recipient = await User.findById(recipientId).select('pushTokens');
@@ -144,6 +146,7 @@ async function sendPushToUser(
           body: body.slice(0, 200),
           priority: 'high',
           channelId,
+          ...(categoryId ? { categoryId } : {}),
           data,
         })
       )
@@ -462,6 +465,7 @@ export async function sendExpoIncomingCallPush(
       callType,
     },
     'incoming_calls_v2',
-    'incoming-call.wav'
+    'incoming-call.wav',
+    'incoming_call'
   );
 }
