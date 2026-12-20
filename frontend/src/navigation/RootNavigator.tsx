@@ -178,7 +178,7 @@ export default function RootNavigator() {
           <Stack.Screen
             name="AcademicCampaign"
             component={AcademicCampaignScreen}
-            options={{ presentation: "fullScreenModal", gestureEnabled: true }}
+            options={{ presentation: "fullScreenModal", animation: "slide_from_bottom", headerShown: false, gestureEnabled: true }}
           />
           <Stack.Screen name="Election" component={ElectionScreen} />
           <Stack.Screen name="Call" component={CallScreen} />
