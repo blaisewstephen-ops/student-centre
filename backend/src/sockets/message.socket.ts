@@ -392,7 +392,21 @@ export function registerMessageHandlers(
         return ack?.({ error: 'Conversation not found' });
       }
 
-      socket.to(`conversation:${conversationId}`).emit('typing:update', {
+      // Reach the open chat and every participant's personal room, so the
+      // Messages list can show "Typing..." too. One emit means no duplicates.
+      let broadcast = socket.to(`conversation:${conversationId}`);
+      try {
+        const found = await Conversation.findById(conversationId)
+          .select('participants')
+          .lean();
+        for (const participantId of found?.participants || []) {
+          const id = String(participantId);
+          if (id !== String(userId)) broadcast = broadcast.to(`user:${id}`);
+        }
+      } catch (lookupError) {
+        console.warn('[Socket] Typing participant lookup failed:', lookupError);
+      }
+      broadcast.emit('typing:update', {
         userId,
         conversationId,
         isTyping: event === 'typing:start',
