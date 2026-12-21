@@ -622,6 +622,34 @@ export default function CallScreen({ route, navigation }: Props) {
     else navigation.navigate('MainTabs');
   };
 
+  const { startPendingBubble, clearPendingBubble } = useCallSession();
+
+  useEffect(() => {
+    clearPendingBubble(callId);
+  }, [callId, clearPendingBubble]);
+
+  const minimizeRingingCall = () => {
+    if (!call) return;
+    const other =
+      getPersonId(call.caller) === user?.id ? call.recipient : call.caller;
+    const otherObj: any = typeof other === 'string' ? null : other;
+    const avatar =
+      otherObj?.profilePicture ||
+      otherObj?.profileImageUrl ||
+      otherObj?.avatarUrl ||
+      otherObj?.avatar ||
+      null;
+    startPendingBubble({
+      callId,
+      callType: call.callType,
+      peerName: getPersonName(other),
+      peerAvatar: typeof avatar === 'string' ? getMediaUrl(avatar) : null,
+      role: isRecipient ? 'recipient' : 'caller',
+    });
+    if (navigation.canGoBack()) navigation.goBack();
+    else navigation.navigate('MainTabs');
+  };
+
   const sessionHere = session?.callId === callId;
   const callOver =
     !!call && ['declined', 'expired', 'ended'].includes(call.status);
@@ -659,6 +687,27 @@ export default function CallScreen({ route, navigation }: Props) {
 
   return (
     <SafeAreaView style={styles.safe}>
+      {call?.status === 'ringing' ? (
+        <TouchableOpacity
+          onPress={minimizeRingingCall}
+          accessibilityRole="button"
+          accessibilityLabel="Minimise call"
+          style={{
+            position: 'absolute',
+            top: 10,
+            right: 14,
+            width: 40,
+            height: 40,
+            borderRadius: 20,
+            backgroundColor: 'rgba(0,0,0,0.08)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 5,
+          }}
+        >
+          <Ionicons name="contract-outline" size={22} color={COLORS.primary} />
+        </TouchableOpacity>
+      ) : null}
       <View style={styles.container}>
         <View style={styles.iconWrapper}>
           {call?.status === 'ringing' ? <RingingWaves /> : null}

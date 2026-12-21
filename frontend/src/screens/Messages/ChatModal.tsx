@@ -1872,7 +1872,8 @@ export default function ChatModal() {
         </Text>
         <Text
           style={[styles.replyQuoteText, isOwn ? styles.ownMessageText : styles.otherMessageText]}
-          numberOfLines={2}
+          numberOfLines={1}
+          ellipsizeMode="tail"
         >
           {preview}
         </Text>
