@@ -7,7 +7,7 @@ import { TrackSource } from '@livekit/protocol';
 import { CallInvitation } from '../models/CallInvitation';
 import { Notification } from '../models/Notification';
 import { User } from '../models/User';
-import { sendExpoIncomingCallPush } from '../utils/push';
+import { sendExpoIncomingCallPush, sendExpoCallEndedPush } from '../utils/push';
 
 const INVITATION_LIFETIME_MS = 60 * 1000;
 const LIVEKIT_TOKEN_TTL = '10m';
@@ -284,6 +284,16 @@ export async function declineCallInvitation(req: Request, res: Response) {
       });
     }
 
+    {
+      const decliner = await User.findById(userId).select('displayName');
+      void sendExpoCallEndedPush(
+        String(call.caller),
+        String(call._id),
+        'declined',
+        decliner?.displayName?.trim() || 'Student'
+      ).catch(() => undefined);
+    }
+
     return res.status(200).json({ message: 'Call declined.', call: publicCall(call) });
   } catch (error) {
     console.error('[Calls] Decline invitation failed:', error);
@@ -345,6 +355,20 @@ export async function endCall(req: Request, res: Response) {
     }
 
     await removeLiveKitRoom(updated.roomName);
+
+    {
+      const otherId =
+        String(updated.caller) === String(userId)
+          ? String(updated.recipient)
+          : String(updated.caller);
+      const endedBy = await User.findById(userId).select('displayName');
+      void sendExpoCallEndedPush(
+        otherId,
+        String(updated._id),
+        updated.startedAt ? 'ended' : 'missed',
+        endedBy?.displayName?.trim() || 'Student'
+      ).catch(() => undefined);
+    }
 
     return res.status(200).json({
       message: 'Call ended.',

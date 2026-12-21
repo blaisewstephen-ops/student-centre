@@ -449,23 +449,45 @@ export async function sendExpoEventEndedPushToUser(
   return true;
 }
 
+async function sendDataOnlyCallPush(
+  recipientId: string,
+  data: Record<string, string>,
+  ttlSeconds: number
+): Promise<void> {
+  const recipient = await User.findById(recipientId).select('pushTokens');
+  const tokens = [...new Set(recipient?.pushTokens || [])];
+  if (!tokens.length) return;
+
+  // No title or body: the app builds its own ringing notification.
+  await Promise.allSettled(
+    tokens.map((token) =>
+      sendExpoRequest({ to: token, priority: 'high', ttl: ttlSeconds, data } as any)
+    )
+  );
+}
+
 export async function sendExpoIncomingCallPush(
   recipientId: string,
   callId: string,
   callerName: string,
   callType: 'audio' | 'video'
 ): Promise<void> {
-  await sendPushToUser(
+  await sendDataOnlyCallPush(
     recipientId,
-    callType === 'video' ? 'Incoming video call' : 'Incoming audio call',
-    `${callerName} is calling you`,
-    {
-      type: 'incoming_call',
-      callId,
-      callType,
-    },
-    'incoming_calls_v2',
-    'incoming-call.wav',
-    'incoming_call'
+    { type: 'incoming_call', callId, callType, callerName },
+    45
+  );
+}
+
+export async function sendExpoCallEndedPush(
+  recipientId: string,
+  callId: string,
+  reason: 'ended' | 'declined' | 'missed',
+  otherName: string
+): Promise<void> {
+  await sendDataOnlyCallPush(
+    recipientId,
+    { type: 'call_ended', callId, reason, callerName: otherName },
+    60
   );
 }

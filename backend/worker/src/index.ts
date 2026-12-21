@@ -3,7 +3,7 @@ import { handleAsNodeRequest } from "cloudflare:node";
 import http from "node:http";
 
 // Bump the suffix to force a fresh Durable Object instance on the next deploy.
-const DO_INSTANCE_NAME = "student-centre-api-v4";
+const DO_INSTANCE_NAME = "student-centre-api-v5";
 
 interface Env {
   STUDENT_CENTRE_API: DurableObjectNamespace<StudentCentreApi>;
