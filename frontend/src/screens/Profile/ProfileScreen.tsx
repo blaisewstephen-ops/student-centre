@@ -118,6 +118,8 @@ const [subjectCombinationsInput, setSubjectCombinationsInput] = useState('');
 const [isRefreshing, setIsRefreshing] = useState(false);
 const [toastMessage, setToastMessage] = useState<string | null>(null);
 const [profileImageBusy, setProfileImageBusy] = useState(false);
+const [imageSheetType, setImageSheetType] = useState<'avatar' | 'cover' | null>(null);
+const [imageViewer, setImageViewer] = useState<{ uri: string; type: 'avatar' | 'cover' } | null>(null);
 const [quote, setQuote] = useState('');
 const [tempQuote, setTempQuote] = useState('');
 const [isQuoteModalVisible, setIsQuoteModalVisible] = useState(false);
@@ -1213,6 +1215,100 @@ item => item.value === institutionCategory,
 
 return (
 <View style={styles.mainContainer}>
+<Modal
+  visible={imageSheetType !== null}
+  transparent
+  animationType="slide"
+  onRequestClose={() => setImageSheetType(null)}
+>
+  <TouchableOpacity
+    style={profileImageSheetStyles.backdrop}
+    activeOpacity={1}
+    onPress={() => setImageSheetType(null)}
+  >
+    <View style={[profileImageSheetStyles.card, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
+      <View style={profileImageSheetStyles.handle} />
+      <Text style={profileImageSheetStyles.title}>
+        {imageSheetType === 'cover' ? 'Profile banner' : 'Profile picture'}
+      </Text>
+
+      {(imageSheetType === 'cover' ? currentCover : currentAvatar) ? (
+        <TouchableOpacity
+          style={profileImageSheetStyles.row}
+          onPress={() => {
+            const type = imageSheetType;
+            const uri = type === 'cover' ? currentCover : currentAvatar;
+            setImageSheetType(null);
+            if (type && uri) setTimeout(() => setImageViewer({ uri, type }), 250);
+          }}
+        >
+          <Ionicons name="eye-outline" size={22} color={colors.primary} />
+          <Text style={profileImageSheetStyles.rowText}>
+            {imageSheetType === 'cover' ? 'See profile banner' : 'See profile picture'}
+          </Text>
+        </TouchableOpacity>
+      ) : null}
+
+      <TouchableOpacity
+        style={profileImageSheetStyles.row}
+        disabled={profileImageBusy}
+        onPress={() => {
+          const type = imageSheetType;
+          setImageSheetType(null);
+          if (type) setTimeout(() => void handleChangeProfileImage(type), 250);
+        }}
+      >
+        <Ionicons name="camera-outline" size={22} color={colors.primary} />
+        <Text style={profileImageSheetStyles.rowText}>
+          {imageSheetType === 'cover' ? 'Update profile banner' : 'Update profile picture'}
+        </Text>
+      </TouchableOpacity>
+
+      {(imageSheetType === 'cover' ? currentCover : currentAvatar) ? (
+        <TouchableOpacity
+          style={profileImageSheetStyles.row}
+          disabled={profileImageBusy}
+          onPress={() => {
+            const type = imageSheetType;
+            setImageSheetType(null);
+            if (type) setTimeout(() => handleRemoveProfileImage(type), 250);
+          }}
+        >
+          <Ionicons name="trash-outline" size={22} color={colors.danger} />
+          <Text style={[profileImageSheetStyles.rowText, { color: colors.danger }]}>
+            {imageSheetType === 'cover' ? 'Remove profile banner' : 'Remove profile picture'}
+          </Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  </TouchableOpacity>
+</Modal>
+
+<Modal
+  visible={imageViewer !== null}
+  animationType="fade"
+  statusBarTranslucent
+  onRequestClose={() => setImageViewer(null)}
+>
+  <View style={profileImageSheetStyles.viewer}>
+    <TouchableOpacity
+      style={[profileImageSheetStyles.viewerClose, { top: insets.top + 12 }]}
+      onPress={() => setImageViewer(null)}
+      accessibilityRole="button"
+      accessibilityLabel="Close"
+    >
+      <Ionicons name="close" size={26} color="#FFFFFF" />
+    </TouchableOpacity>
+    {imageViewer ? (
+      <AuthenticatedImage
+        uri={imageViewer.uri}
+        style={{ width: '100%', height: '80%', resizeMode: 'contain' } as any}
+        {...(imageViewer.type === 'avatar' ? { cacheUserId: user?.id } : {})}
+      />
+    ) : null}
+  </View>
+</Modal>
+
 <ScrollView
 style={styles.container}
 contentContainerStyle={styles.contentContainer}
@@ -1226,37 +1322,27 @@ tintColor={colors.primary}
 />
 }
 >
-<View style={styles.bannerContainer}>
+<TouchableOpacity
+  style={styles.bannerContainer}
+  activeOpacity={0.9}
+  onPress={() => setImageSheetType('cover')}
+  accessibilityRole="button"
+  accessibilityLabel="Profile banner options"
+>
   {currentCover ? (
     <AuthenticatedImage uri={currentCover} style={styles.bannerImage} />
   ) : null}
-  <TouchableOpacity
-    style={styles.coverEditButton}
-    onPress={() => void handleChangeProfileImage('cover')}
-    disabled={profileImageBusy}
-    accessibilityRole="button"
-  >
-    <Ionicons name="camera-outline" size={16} color={colors.white} />
-    <Text style={styles.imageActionText}>
-      {profileImageBusy ? 'Please wait...' : 'Change cover'}
-    </Text>
-  </TouchableOpacity>
-  {currentCover ? (
-    <TouchableOpacity
-      style={styles.coverRemoveButton}
-      onPress={() => handleRemoveProfileImage('cover')}
-      disabled={profileImageBusy}
-      accessibilityRole="button"
-      accessibilityLabel="Remove cover image"
-    >
-      <Ionicons name="trash-outline" size={17} color={colors.white} />
-    </TouchableOpacity>
-  ) : null}
-</View>
+</TouchableOpacity>
 
 <View style={styles.profileHeaderContainer}>
 <View style={styles.avatarRow}>
-<View style={styles.avatarContainer}>
+<TouchableOpacity
+style={styles.avatarContainer}
+activeOpacity={0.85}
+onPress={() => setImageSheetType('avatar')}
+accessibilityRole="button"
+accessibilityLabel="Profile photo options"
+>
 {currentAvatar ? (
 <AuthenticatedImage
 uri={currentAvatar}
@@ -1278,7 +1364,7 @@ justifyContent: 'center',
 </Text>
 </View>
 )}
-</View>
+</TouchableOpacity>
 
 <TouchableOpacity
 style={styles.editProfileButton}
@@ -1302,30 +1388,7 @@ accessibilityRole="button"
 </TouchableOpacity>
 </View>
 
-<View style={styles.imageActionsRow}>
-  <TouchableOpacity
-    style={styles.imageActionButton}
-    onPress={() => void handleChangeProfileImage('avatar')}
-    disabled={profileImageBusy}
-    accessibilityRole="button"
-  >
-    <Ionicons name="camera-outline" size={15} color={colors.primary} />
-    <Text style={styles.imageActionButtonText}>
-      {profileImageBusy ? 'Please wait...' : 'Change photo'}
-    </Text>
-  </TouchableOpacity>
-  {currentAvatar ? (
-    <TouchableOpacity
-      style={styles.imageActionButton}
-      onPress={() => handleRemoveProfileImage('avatar')}
-      disabled={profileImageBusy}
-      accessibilityRole="button"
-    >
-      <Ionicons name="trash-outline" size={15} color={colors.danger} />
-      <Text style={styles.imageActionButtonText}>Remove photo</Text>
-    </TouchableOpacity>
-  ) : null}
-</View>
+
 
 <View style={styles.userDetails}>
 <Text style={styles.displayName}>{currentName}</Text>
@@ -1503,16 +1566,12 @@ Education programmes only · Maximum 20 combinations · 60 characters each
 </>
 )}
 
-<Text style={[styles.downloadsEmptyText, { marginTop: 10 }]}>
-Academic details are saved to your authenticated account. Your name and profile photo are managed by your sign-in account.
-</Text>
-
 <TouchableOpacity
 onPress={handleCancelEdit}
 disabled={isSavingProfile}
-style={{ paddingVertical: 12, alignItems: 'center' }}
+style={[styles.cancelEditPill, isSavingProfile && { opacity: 0.6 }]}
 >
-<Text style={{ color: colors.textSecondary }}>Cancel editing</Text>
+<Text style={styles.cancelEditPillText}>Cancel editing</Text>
 </TouchableOpacity>
 </View>
 )}
@@ -2159,6 +2218,8 @@ const styles = StyleSheet.create({
   downloadsEmptyText: { color: colors.textSecondary, fontSize: 13, textAlign: 'center', lineHeight: 19, marginTop: 8 },
   browseLibraryButton: { backgroundColor: colors.primary, borderRadius: 9, paddingHorizontal: 18, paddingVertical: 11, marginTop: 16 },
   browseLibraryButtonText: { color: colors.white, fontWeight: '700', fontSize: 13 },
+  cancelEditPill: { alignSelf: 'center', backgroundColor: colors.primary, borderRadius: 999, paddingHorizontal: 32, paddingVertical: 12, marginTop: 14 },
+  cancelEditPillText: { color: colors.white, fontSize: 15, fontWeight: '700' },
   downloadsBackButton: { flexDirection: 'row', alignItems: 'center', paddingVertical: 9, gap: 7 },
   downloadsBackText: { color: colors.primary, fontSize: 14, fontWeight: '700' },
   downloadsUnitHeading: { color: colors.textPrimary, fontSize: 17, fontWeight: '800', marginBottom: 10 },
@@ -2458,4 +2519,38 @@ const styles = StyleSheet.create({
   saveModalButtonText: { color: colors.white, fontWeight: '700' },
   toastContainer: { position: 'absolute', bottom: 12, left: 20, right: 20, backgroundColor: 'rgba(30,30,30,0.92)', borderRadius: 8, paddingVertical: 10, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center', elevation: 6 },
   toastText: { color: colors.white, fontSize: 13, fontWeight: '600' },
+});
+
+const profileImageSheetStyles = StyleSheet.create({
+  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' },
+  card: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingTop: 10,
+    paddingHorizontal: 20,
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border,
+    marginBottom: 10,
+  },
+  title: { fontSize: 16, fontWeight: '700', color: colors.textPrimary, marginBottom: 6 },
+  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14 },
+  rowText: { fontSize: 16, color: colors.textPrimary, marginLeft: 14 },
+  viewer: { flex: 1, backgroundColor: '#000000', justifyContent: 'center', alignItems: 'center' },
+  viewerClose: {
+    position: 'absolute',
+    right: 16,
+    zIndex: 2,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

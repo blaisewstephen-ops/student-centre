@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import NetInfo from '@react-native-community/netinfo';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import {
   CompositeNavigationProp,
@@ -53,6 +54,29 @@ export default function TabNavigator() {
 
   const [refreshKey, setRefreshKey] = useState(0);
 
+  // Home when online; Messages (which has a local cache) when offline.
+  const [startTab, setStartTab] = useState<'HomeTab' | 'MessagesTab' | null>(null);
+
+  useEffect(() => {
+    let done = false;
+    const finish = (tab: 'HomeTab' | 'MessagesTab') => {
+      if (done) return;
+      done = true;
+      setStartTab(tab);
+    };
+    const timer = setTimeout(() => finish('HomeTab'), 1000);
+    NetInfo.fetch()
+      .then((state) => {
+        const offline = state.isConnected === false || state.isInternetReachable === false;
+        finish(offline ? 'MessagesTab' : 'HomeTab');
+      })
+      .catch(() => finish('HomeTab'));
+    return () => {
+      done = true;
+      clearTimeout(timer);
+    };
+  }, []);
+
   const handleRefreshHome = () => {
     setRefreshKey((previousKey) => previousKey + 1);
   };
@@ -69,8 +93,11 @@ export default function TabNavigator() {
     navigation.navigate('Profile');
   };
 
+  if (!startTab) return null;
+
   return (
     <Tab.Navigator
+      initialRouteName={startTab}
       screenOptions={{
         header: () => (
           <CustomHeader

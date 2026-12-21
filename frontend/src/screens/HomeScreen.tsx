@@ -82,6 +82,31 @@ const POST_BACKGROUND_OPTIONS: Array<{
   { id: 'charcoal-ink', name: 'Charcoal Ink', colors: ['#1F2937', '#1F2937'], textColor: '#F9FAFB' },
   { id: 'emerald-to-teal', name: 'Emerald to Teal', colors: ['#129A51', '#0D9488'], textColor: '#FFFFFF' },
   { id: 'sage-to-warm-sand', name: 'Sage to Warm Sand', colors: ['#D1FAE5', '#FEF3C7'], textColor: '#1A2E1E' },
+  { id: 'pine-shadow', name: 'Pine Shadow', colors: ['#0B3D2E', '#0B3D2E'], textColor: '#FFFFFF' },
+  { id: 'mint-cream', name: 'Mint Cream', colors: ['#DCFCE7', '#DCFCE7'], textColor: '#14532D' },
+  { id: 'deep-ocean', name: 'Deep Ocean', colors: ['#0C4A6E', '#0C4A6E'], textColor: '#FFFFFF' },
+  { id: 'sky-breeze', name: 'Sky Breeze', colors: ['#E0F2FE', '#E0F2FE'], textColor: '#0C4A6E' },
+  { id: 'lime-zest', name: 'Lime Zest', colors: ['#84CC16', '#84CC16'], textColor: '#1A2E05' },
+  { id: 'coral-sunset', name: 'Coral Sunset', colors: ['#E11D48', '#E11D48'], textColor: '#FFFFFF' },
+  { id: 'blush-rose', name: 'Blush Rose', colors: ['#FFE4E6', '#FFE4E6'], textColor: '#881337' },
+  { id: 'royal-violet', name: 'Royal Violet', colors: ['#6D28D9', '#6D28D9'], textColor: '#FFFFFF' },
+  { id: 'lavender-haze', name: 'Lavender Haze', colors: ['#EDE9FE', '#EDE9FE'], textColor: '#4C1D95' },
+  { id: 'fern-shade', name: 'Fern Shade', colors: ['#166534', '#166534'], textColor: '#FFFFFF' },
+  { id: 'butter-cream', name: 'Butter Cream', colors: ['#FEF9C3', '#FEF9C3'], textColor: '#713F12' },
+  { id: 'cobalt-blue', name: 'Cobalt Blue', colors: ['#1D4ED8', '#1D4ED8'], textColor: '#FFFFFF' },
+  { id: 'powder-blue', name: 'Powder Blue', colors: ['#DBEAFE', '#DBEAFE'], textColor: '#1E3A8A' },
+  { id: 'cinnabar-red', name: 'Cinnabar Red', colors: ['#B91C1C', '#B91C1C'], textColor: '#FFFFFF' },
+  { id: 'soft-peach', name: 'Soft Peach', colors: ['#FED7AA', '#FED7AA'], textColor: '#7C2D12' },
+  { id: 'moss-garden', name: 'Moss Garden', colors: ['#3F6212', '#3F6212'], textColor: '#FFFFFF' },
+  { id: 'aqua-lagoon', name: 'Aqua Lagoon', colors: ['#0E7490', '#0E7490'], textColor: '#FFFFFF' },
+  { id: 'ice-mint', name: 'Ice Mint', colors: ['#CFFAFE', '#CFFAFE'], textColor: '#164E63' },
+  { id: 'fuchsia-night', name: 'Fuchsia Night', colors: ['#86198F', '#86198F'], textColor: '#FFFFFF' },
+  { id: 'orchid-petal', name: 'Orchid Petal', colors: ['#FAE8FF', '#FAE8FF'], textColor: '#701A75' },
+  { id: 'bronze-earth', name: 'Bronze Earth', colors: ['#92400E', '#92400E'], textColor: '#FFFFFF' },
+  { id: 'slate-blue', name: 'Slate Blue', colors: ['#334155', '#334155'], textColor: '#FFFFFF' },
+  { id: 'cloud-grey', name: 'Cloud Grey', colors: ['#F1F5F9', '#F1F5F9'], textColor: '#0F172A' },
+  { id: 'meadow-to-lagoon', name: 'Meadow to Lagoon', colors: ['#15803D', '#0E7490'], textColor: '#FFFFFF' },
+  { id: 'sunrise-coral', name: 'Sunrise Coral', colors: ['#F97316', '#E11D48'], textColor: '#FFFFFF' },
 ];
 
 const MAX_COLOR_BG_WORDS = 32;
@@ -1552,6 +1577,38 @@ export default forwardRef<HomeScreenRef, { navigation: any; route: any }>(functi
     })();
   }, [route?.params?.openDiscussion, isLoadingPosts, user?.id, navigation]);
 
+  // Open a post that was shared through a Student Centre link.
+  const sharedPostRouteRef = useRef<string | null>(null);
+  useEffect(() => {
+    const sharedPostId = (route?.params as any)?.postId;
+    if (typeof sharedPostId !== 'string' || isLoadingPosts || !user?.id) return;
+
+    navigation.setParams({ postId: undefined } as any);
+
+    if (!/^[a-f0-9]{24}$/i.test(sharedPostId)) {
+      Alert.alert('Post unavailable', 'This link is invalid.');
+      return;
+    }
+    if (sharedPostRouteRef.current === sharedPostId) return;
+    sharedPostRouteRef.current = sharedPostId;
+
+    void (async () => {
+      try {
+        const post = mapPostDto(await fetchPostById(sharedPostId));
+        setPosts(previous => [post, ...previous.filter(item => item.id !== post.id)]);
+        setSelectedPostDetail(post);
+      } catch (error: any) {
+        Alert.alert(
+          'Post unavailable',
+          error?.response?.data?.message ||
+            'This post may have been removed, or you may not have access to it.'
+        );
+      } finally {
+        sharedPostRouteRef.current = null;
+      }
+    })();
+  }, [(route?.params as any)?.postId, isLoadingPosts, user?.id, navigation]);
+
   // Home carousel shows accessible upcoming and ongoing events only.
   useEffect(() => {
     let active = true;
@@ -1757,9 +1814,10 @@ export default forwardRef<HomeScreenRef, { navigation: any; route: any }>(functi
 
   const handleShare = async (postId: string, author: string) => {
     try {
-      const shareUrl = `https://studentscentre.app/posts/${postId}`;
+      const shareBase = (process.env.EXPO_PUBLIC_API_URL || 'https://student-centre-api.brilliant-blaise-stephen.workers.dev').replace(/\/$/, '');
+      const shareUrl = `${shareBase}/p/${postId}`;
       await Share.share({
-        message: `Check out this post by ${author} on Students Centre: ${shareUrl}`,
+        message: `Check out this post by ${author} on Student Centre:\n${shareUrl}`,
         title: `Students Centre - ${author}'s Post`,
       });
     } catch (error: any) {

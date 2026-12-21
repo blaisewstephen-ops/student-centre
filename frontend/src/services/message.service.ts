@@ -9,11 +9,13 @@ function normalizeMessage(raw: any): Message {
     id,
     _id: id,
     sender: normalizeUser(raw.sender),
-    replyTo: raw.replyTo
+    replyTo: raw.replyTo && typeof raw.replyTo === 'object'
       ? {
           id: raw.replyTo._id ?? raw.replyTo.id,
           content: raw.replyTo.content,
-          sender: normalizeUser(raw.replyTo.sender),
+          sender: raw.replyTo.sender
+            ? normalizeUser(raw.replyTo.sender)
+            : ({ id: '', username: '', displayName: '' } as any),
         }
       : null,
   };

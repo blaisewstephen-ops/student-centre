@@ -15,8 +15,8 @@ export async function playTypingChime(enabled: boolean): Promise<void> {
     if (!sound) {
       if (!loading) {
         loading = Audio.Sound.createAsync(
-          require('../../assets/sounds/typing-chime.wav'),
-          { shouldPlay: false, volume: 0.35 }
+          require('../../assets/sounds/typing.wav'),
+          { shouldPlay: false, volume: 1.0 }
         )
           .then(({ sound: created }) => {
             sound = created;
@@ -33,6 +33,7 @@ export async function playTypingChime(enabled: boolean): Promise<void> {
 
     if (!sound) return;
     await sound.setPositionAsync(0);
+    await sound.setVolumeAsync(1.0);
     await sound.playAsync();
   } catch {
     // Sound is optional; unavailable audio must not interrupt chat.

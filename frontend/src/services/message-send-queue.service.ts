@@ -7,6 +7,7 @@ interface PendingSend {
   conversationId: string;
   content: string;
   queuedAt: number;
+  replyTo?: string | null;
 }
 
 const queueKey = (userId: string) =>
@@ -27,14 +28,21 @@ export async function queueMessageSend(
   userId: string,
   conversationId: string,
   clientMessageId: string,
-  content: string
+  content: string,
+  replyTo: string | null = null
 ): Promise<void> {
   if (!userId || !conversationId || !clientMessageId || !content.trim()) {
     throw new Error('Missing message queue details.');
   }
   const queue = await readQueue(userId);
   if (queue.some(item => item.clientMessageId === clientMessageId)) return;
-  queue.push({ clientMessageId, conversationId, content, queuedAt: Date.now() });
+  queue.push({
+    clientMessageId,
+    conversationId,
+    content,
+    queuedAt: Date.now(),
+    ...(replyTo ? { replyTo } : {}),
+  });
   await AsyncStorage.setItem(queueKey(userId), JSON.stringify(queue));
 }
 
@@ -69,6 +77,7 @@ export function flushPendingMessageSends(
               conversationId: item.conversationId,
               clientMessageId: item.clientMessageId,
               content: item.content,
+              ...(item.replyTo ? { replyTo: item.replyTo } : {}),
             },
             (timeoutError: Error | null, ack: {
               success?: boolean;

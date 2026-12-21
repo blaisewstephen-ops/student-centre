@@ -276,6 +276,18 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
         void queueResponse(response);
       });
 
+    // A call that arrives while the app is open goes straight to the ringing screen.
+    const receivedSubscription =
+      Notifications.addNotificationReceivedListener(notification => {
+        const data: any = notification.request.content.data;
+        if (data?.type !== 'incoming_call') return;
+        const incomingId = typeof data.callId === 'string' ? data.callId : '';
+        if (!/^[a-f\d]{24}$/i.test(incomingId)) return;
+        void AsyncStorage.setItem(PENDING_CALL_KEY, incomingId).then(() => {
+          if (mounted) setPendingCallId(incomingId);
+        });
+      });
+
     void (async () => {
       try {
         const response = await Notifications.getLastNotificationResponseAsync();
@@ -389,6 +401,7 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
     return () => {
       mounted = false;
       subscription.remove();
+      receivedSubscription.remove();
       urlSubscription.remove();
     };
   }, []);

@@ -18,6 +18,7 @@ import {
   Modal,
   Clipboard,
 } from 'react-native';
+import { Animated as ReplyAnimated } from 'react-native';
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
@@ -201,6 +202,10 @@ export default function ChatModal() {
 
   // Custom Options Modal States
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
+  const [replyingTo, setReplyingTo] = useState<Message | null>(null);
+  const [flashMessageId, setFlashMessageId] = useState<string | null>(null);
+  const replyInputRef = useRef<TextInput>(null);
+  const replyFlash = useRef(new ReplyAnimated.Value(0)).current;
   const [isActionModalVisible, setIsActionModalVisible] = useState(false);
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
 
@@ -1374,7 +1379,12 @@ export default function ChatModal() {
     const queuedAt = Date.now();
 
     try {
-      await queueMessageSend(user.id, activeConversationId, clientMessageId, trimmed);
+      const replyTarget = replyingTo;
+      const replyToId = replyTarget
+        ? String(replyTarget._id || replyTarget.id || '')
+        : '';
+      const validReplyId = replyToId && !replyToId.startsWith('local:') ? replyToId : null;
+      await queueMessageSend(user.id, activeConversationId, clientMessageId, trimmed, validReplyId);
       const pendingMessage: Message = {
         id: `local:${clientMessageId}`,
         _id: `local:${clientMessageId}`,
@@ -1383,10 +1393,22 @@ export default function ChatModal() {
         conversation: activeConversationId,
         sender: user,
         content: trimmed,
+        replyTo: validReplyId && replyTarget
+          ? {
+              id: validReplyId,
+              content: replyTarget.content || '',
+              sender: {
+                id: replyTarget.sender?.id,
+                username: replyTarget.sender?.username,
+                displayName: replyTarget.sender?.displayName,
+              },
+            }
+          : null,
         createdAt: new Date(queuedAt).toISOString(),
         updatedAt: new Date(queuedAt).toISOString(),
       };
       setMessages(prev => [...prev, pendingMessage]);
+      setReplyingTo(null);
       setInputText('');
 
       if (socket?.connected) {
@@ -1773,6 +1795,91 @@ export default function ChatModal() {
     return 0;
   });
 
+  function replyIdOf(reply: any): string {
+    return String(reply?.id ?? reply?._id ?? '');
+  }
+
+  const handleReplyMessage = () => {
+    const target = selectedMessage;
+    setIsActionModalVisible(false);
+    setSelectedMessage(null);
+    if (!target || target.isDeleted) return;
+    if (editingMessage) cancelMessageEdit();
+    setReplyingTo(target);
+    setTimeout(() => replyInputRef.current?.focus(), 350);
+  };
+
+  const flashMessage = (messageId: string) => {
+    setFlashMessageId(messageId);
+    replyFlash.stopAnimation();
+    replyFlash.setValue(0.4);
+    ReplyAnimated.timing(replyFlash, {
+      toValue: 0,
+      duration: 1000,
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) {
+        setFlashMessageId(current => (current === messageId ? null : current));
+      }
+    });
+  };
+
+  const jumpToRepliedMessage = (messageId: string) => {
+    const index = timelineItems.findIndex(
+      item =>
+        item.kind === 'message' &&
+        (String(item.message._id) === messageId || String(item.message.id) === messageId)
+    );
+    if (index === -1 || !flatListRef.current) {
+      Alert.alert('Message not available', 'The original message is not loaded in this chat.');
+      return;
+    }
+    try {
+      flatListRef.current.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
+    } catch {
+      // onScrollToIndexFailed retries below.
+    }
+    setTimeout(() => flashMessage(messageId), 450);
+  };
+
+  function renderReplyQuote(item: Message, isOwn: boolean) {
+    const reply: any = item.replyTo;
+    if (!reply || typeof reply !== 'object' || item.isDeleted) return null;
+    const targetId = replyIdOf(reply);
+    const quotedSenderId = String(reply.sender?.id ?? reply.sender?._id ?? '');
+    const name =
+      quotedSenderId && quotedSenderId === String(user?.id)
+        ? 'You'
+        : reply.sender?.displayName || reply.sender?.username || 'Message';
+    const preview = String(reply.content || '').trim() || 'Attachment';
+
+    return (
+      <TouchableOpacity
+        activeOpacity={0.7}
+        style={[styles.replyQuote, isOwn ? styles.replyQuoteOwn : styles.replyQuoteOther]}
+        onPress={() => { if (targetId) jumpToRepliedMessage(targetId); }}
+        onLongPress={() => {
+          Vibration.vibrate(40);
+          setSelectedMessage(item);
+          setIsActionModalVisible(true);
+        }}
+      >
+        <Text
+          style={[styles.replyQuoteName, isOwn ? styles.ownMessageText : { color: colors.primary }]}
+          numberOfLines={1}
+        >
+          {name}
+        </Text>
+        <Text
+          style={[styles.replyQuoteText, isOwn ? styles.ownMessageText : styles.otherMessageText]}
+          numberOfLines={2}
+        >
+          {preview}
+        </Text>
+      </TouchableOpacity>
+    );
+  }
+
   function renderItem({ item }: { item: Message }) {
     const isOwnMessage = item.sender?.id === user?.id;
     const rawUrl = item.attachmentUrl || item.mediaUrl;
@@ -1794,6 +1901,15 @@ export default function ChatModal() {
           isOwnMessage ? styles.ownMessageContainer : styles.otherMessageContainer,
         ]}
       >
+        {flashMessageId && flashMessageId === String(item._id || item.id) ? (
+          <ReplyAnimated.View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFillObject,
+              { backgroundColor: colors.primary, opacity: replyFlash },
+            ]}
+          />
+        ) : null}
         <View
           style={[
             styles.messageContentContainer,
@@ -1814,6 +1930,8 @@ export default function ChatModal() {
             setIsActionModalVisible(true);
           }}
         >
+          {renderReplyQuote(item, isOwnMessage)}
+
           {fullAttachmentUrl && isImage && (
             <TouchableOpacity
               activeOpacity={0.9}
@@ -2076,6 +2194,29 @@ export default function ChatModal() {
         </View>
       )}
 
+      {replyingTo && !editingMessage && (
+        <View style={styles.editingBanner}>
+          <View style={styles.editingBannerTextContainer}>
+            <Text style={styles.editingBannerTitle}>
+              Replying to{' '}
+              {replyingTo.sender?.id === user?.id
+                ? 'You'
+                : replyingTo.sender?.displayName || replyingTo.sender?.username || 'message'}
+            </Text>
+            <Text style={styles.editingBannerPreview} numberOfLines={1}>
+              {replyingTo.content?.trim() || 'Attachment'}
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={() => setReplyingTo(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Cancel reply"
+          >
+            <Ionicons name="close-circle" size={22} color={colors.primary} />
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Input Bar */}
       <View style={[styles.inputBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
         <View style={styles.inputContainer}>
@@ -2102,6 +2243,7 @@ export default function ChatModal() {
           </TouchableOpacity>
 
           <TextInput
+            ref={replyInputRef}
             style={styles.input}
             placeholder="Message..."
             placeholderTextColor={colors.textSecondary}
@@ -2149,6 +2291,15 @@ export default function ChatModal() {
           >
             <View style={styles.customPopupCard}>
               <Text style={styles.popupHeaderTitle}>Message Options</Text>
+
+              {selectedMessage &&
+                !selectedMessage.isDeleted &&
+                !String(selectedMessage._id || selectedMessage.id || '').startsWith('local:') && (
+                <TouchableOpacity style={styles.popupActionRow} onPress={handleReplyMessage}>
+                  <Ionicons name="arrow-undo-outline" size={20} color={colors.primary} />
+                  <Text style={styles.popupActionText}>Reply</Text>
+                </TouchableOpacity>
+              )}
 
               <TouchableOpacity style={styles.popupActionRow} onPress={handleCopyMessage}>
                 <Ionicons name="copy-outline" size={20} color={colors.primary} />
@@ -2740,6 +2891,32 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.textPrimary,
     marginBottom: 12,
+  },
+  replyQuote: {
+    borderWidth: 1,
+    borderLeftWidth: 4,
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    marginBottom: 6,
+    minWidth: 120,
+  },
+  replyQuoteOwn: {
+    backgroundColor: 'rgba(0,0,0,0.12)',
+    borderColor: 'rgba(255,255,255,0.5)',
+  },
+  replyQuoteOther: {
+    backgroundColor: 'rgba(0,0,0,0.05)',
+    borderColor: colors.primary,
+  },
+  replyQuoteName: {
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 2,
+  },
+  replyQuoteText: {
+    fontSize: 13,
+    opacity: 0.85,
   },
   popupActionRow: {
     flexDirection: 'row',

@@ -29,9 +29,22 @@ if (__DEV__) {
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 const linking: LinkingOptions<RootStackParamList> = {
-  prefixes: [ExpoLinking.createURL('/'), 'studentscentre://'],
+  prefixes: [
+    ExpoLinking.createURL('/'),
+    'studentscentre://',
+    'https://student-centre-api.brilliant-blaise-stephen.workers.dev',
+  ],
   config: {
     screens: {
+      MainTabs: {
+        screens: {
+          AppTabs: {
+            screens: {
+              HomeTab: 'p/:postId',
+            },
+          },
+        },
+      },
       VerifyEmail: 'verify-email',
       ResetPassword: 'reset-password',
     },

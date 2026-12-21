@@ -121,12 +121,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let active = true;
 
     async function loadProfile(firebaseUser: FirebaseUser) {
+      const cacheKey = `cachedProfile:${firebaseUser.uid}`;
+      if (!currentUserRef.current) {
+        try {
+          const raw = await AsyncStorage.getItem(cacheKey);
+          const cached = raw ? JSON.parse(raw) : null;
+          if (active && cached && !currentUserRef.current) {
+            applyUser(cached);
+            setIsEmailVerified(Boolean(firebaseUser.emailVerified || cached.isVerified));
+            setIsLoading(false);
+          }
+        } catch {
+          // No usable cached profile; fall through to the network fetch.
+        }
+      }
+
       try {
         const profile = await fetchCurrentUser();
 
         if (!active) return;
 
         applyUser(profile);
+        void AsyncStorage.setItem(cacheKey, JSON.stringify(profile)).catch(() => undefined);
         setIsEmailVerified(
           Boolean(firebaseUser.emailVerified || profile.isVerified)
         );

@@ -41,6 +41,7 @@
         <data android:scheme="https" android:host="studentscentre.app" android:pathPrefix="/posts"/>
         <data android:scheme="https" android:host="studentscentre.app" android:pathPrefix="/verify-email"/>
         <data android:scheme="https" android:host="studentscentre.app" android:pathPrefix="/reset-password"/>
+        <data android:scheme="https" android:host="student-centre-api.brilliant-blaise-stephen.workers.dev" android:pathPrefix="/p/"/>
         <category android:name="android.intent.category.BROWSABLE"/>
         <category android:name="android.intent.category.DEFAULT"/>
       </intent-filter>

@@ -201,8 +201,9 @@ export default function SettingsScreen() {
 
     try {
       await saveAcademicCalendar(draft);
-      Alert.alert('Calendar saved', 'Your academic calendar has been saved.');
       setAcademicCalendarVisible(false);
+      navigation.navigate('AppTabs', { screen: 'HomeTab' });
+      Alert.alert('Calendar saved', 'Your academic calendar has been saved.');
     } catch (error) {
       Alert.alert(
         'Unable to save calendar',

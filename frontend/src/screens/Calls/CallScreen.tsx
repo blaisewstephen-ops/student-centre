@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { colors as appColors } from '../../theme/colors';
 import {
   ActivityIndicator,
   Alert,
@@ -34,6 +35,8 @@ import {
   fetchCallAccessToken,
   fetchCallInvitation,
 } from '../../services/call.service';
+import SpeakingWave from '../../components/call/SpeakingWave';
+import CallTimer from '../../components/call/CallTimer';
 
 interface Props {
   route: { params: { callId: string; autoAction?: 'accept' | 'decline' } };
@@ -198,7 +201,7 @@ function RoomControls({
           accessibilityRole="button"
           accessibilityLabel="Minimise call to a bubble"
           onPress={onMinimize}
-          style={[callHeaderButton, { top: callType === 'video' ? 168 : 64, right: 14 }]}
+          style={[callHeaderButton, { top: 10, right: 14 }]}
         >
           <Ionicons name="contract-outline" size={22} color={COLORS.white} />
         </TouchableOpacity>
@@ -237,20 +240,17 @@ function RoomControls({
             </View>
             <Text style={styles.audioTitle}>Audio call</Text>
             <Text style={styles.connectionText}>{connectionLabel}</Text>
-            <View style={styles.waveRow}>
-              {[14, 26, 38, 22, 44, 22, 34, 16, 28].map((height, index) => (
-                <View
-                  key={index}
-                  style={[styles.waveBar, { height }]}
-                />
-              ))}
-            </View>
+            <SpeakingWave />
+            <CallTimer connected={connectionState === 'connected'} style={{ marginTop: 24 }} />
           </View>
         )}
 
         <View style={[styles.roomFooter, { paddingBottom: insets.bottom + 40 }]}>
           {callType === 'video' ? (
-            <Text style={styles.connectionText}>{connectionLabel}</Text>
+            <>
+              <Text style={styles.connectionText}>{connectionLabel}</Text>
+              <CallTimer connected={connectionState === 'connected'} style={{ marginTop: 6, fontSize: 18 }} />
+            </>
           ) : null}
 
           {roomError && connectionState !== 'connected' ? (
@@ -707,7 +707,7 @@ export default function CallScreen({ route, navigation }: Props) {
             {canAnswer ? (
               <View style={styles.actions}>
                 <TouchableOpacity
-                  style={[styles.actionButton, styles.declineButton]}
+                  style={[styles.actionButton, styles.declineButton, { backgroundColor: '#DC2626' }]}
                   onPress={handleDecline}
                   disabled={busy}
                 >
@@ -722,7 +722,7 @@ export default function CallScreen({ route, navigation }: Props) {
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={[styles.actionButton, styles.acceptButton]}
+                  style={[styles.actionButton, styles.acceptButton, { backgroundColor: appColors.primary }]}
                   onPress={handleAccept}
                   disabled={busy}
                 >

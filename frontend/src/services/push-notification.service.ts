@@ -8,12 +8,15 @@ import { api } from './api';
 const PUSH_TOKEN_KEY = 'expoPushToken';
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
+  handleNotification: async notification => {
+    const isCall = notification.request.content.data?.type === 'incoming_call';
+    return {
+      shouldShowBanner: !isCall,
+      shouldShowList: true,
+      shouldPlaySound: !isCall,
+      shouldSetBadge: true,
+    };
+  },
 });
 
 export async function registerPushNotifications(): Promise<boolean> {

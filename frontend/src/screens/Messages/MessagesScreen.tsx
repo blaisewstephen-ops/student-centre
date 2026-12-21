@@ -50,6 +50,8 @@ type ConversationAvatarProps = {
   cacheUserId?: string;
 };
 
+const typingClearTimers: Record<string, ReturnType<typeof setTimeout>> = {};
+
 function ConversationAvatar({
   uri,
   accessibilityLabel,
@@ -257,6 +259,40 @@ export default function MessagesScreen() {
     };
   }, [socket, loadConversations]);
 
+  const [typingConversations, setTypingConversations] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!socket) return;
+
+    const clearTyping = (id: string) => {
+      setTypingConversations(prev => {
+        if (!prev[id]) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    };
+
+    const handleTyping = (payload: { conversationId?: string; userId?: string; isTyping?: boolean }) => {
+      const id = String(payload?.conversationId || '');
+      if (!id || String(payload?.userId) === String(user?.id)) return;
+      clearTimeout(typingClearTimers[id]);
+      if (payload.isTyping) {
+        setTypingConversations(prev => ({ ...prev, [id]: true }));
+        // Safety net in case the "stopped typing" event is lost.
+        typingClearTimers[id] = setTimeout(() => clearTyping(id), 8000);
+      } else {
+        clearTyping(id);
+      }
+    };
+
+    socket.on('typing:update', handleTyping);
+    return () => {
+      socket.off('typing:update', handleTyping);
+      Object.values(typingClearTimers).forEach(clearTimeout);
+    };
+  }, [socket, user?.id]);
+
   useEffect(() => {
     const userId = typeof user?.id === 'string' ? user.id : '';
     if (!socket || !isConnected || !userId) return;
@@ -446,9 +482,18 @@ export default function MessagesScreen() {
           <Text style={styles.name} numberOfLines={1}>
             {getDisplayName(item)}
           </Text>
-          <Text style={styles.preview} numberOfLines={1}>
-            {getLastMessagePreview(item)}
-          </Text>
+          {typingConversations[String((item as any)._id || (item as any).id)] ? (
+            <Text
+              style={[styles.preview, { color: colors.primary, fontWeight: '600' }]}
+              numberOfLines={1}
+            >
+              Typing...
+            </Text>
+          ) : (
+            <Text style={styles.preview} numberOfLines={1}>
+              {getLastMessagePreview(item)}
+            </Text>
+          )}
         </View>
 
         <View style={styles.rightContainer}>

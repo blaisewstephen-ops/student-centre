@@ -7,6 +7,7 @@ import { NavigatorScreenParams } from '@react-navigation/native';
  */
 export type TabParamList = {
   HomeTab: {
+    postId?: string;
     openDiscussion?: {
       postId: string;
       discussionId: string;

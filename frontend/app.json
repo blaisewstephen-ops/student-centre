@@ -49,6 +49,11 @@
               "scheme": "https",
               "host": "studentscentre.app",
               "pathPrefix": "/reset-password"
+            },
+            {
+              "scheme": "https",
+              "host": "student-centre-api.brilliant-blaise-stephen.workers.dev",
+              "pathPrefix": "/p/"
             }
           ],
           "category": [
