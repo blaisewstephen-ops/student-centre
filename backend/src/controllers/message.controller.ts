@@ -396,6 +396,7 @@ if (
 
     const messages = await Message.find(query)
       .populate('sender', 'username displayName avatarUrl')
+      .populate({ path: 'replyTo', select: 'content sender', populate: { path: 'sender', select: 'username displayName' } })
       .sort({ createdAt: -1, _id: -1 })
       .limit(pageSize);
 
@@ -555,7 +556,8 @@ export async function editMessage(req: Request, res: Response) {
         new: true,
         runValidators: true,
       }
-    ).populate('sender', 'username displayName avatarUrl');
+    ).populate('sender', 'username displayName avatarUrl')
+      .populate({ path: 'replyTo', select: 'content sender', populate: { path: 'sender', select: 'username displayName' } });
 
     if (!updatedMessage) {
       return res.status(409).json({
