@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { DeviceEventEmitter } from 'react-native';
+import { consumeInitialCallNotification } from '../services/callNotifications';
 import { Linking } from 'react-native';
 import * as ExpoLinking from 'expo-linking';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -276,6 +278,18 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
         void queueResponse(response);
       });
 
+    const callEventSubscription = DeviceEventEmitter.addListener(
+      'sc-incoming-call',
+      (incomingId: string) => {
+        const id = String(incomingId || '');
+        if (!/^[a-f\d]{24}$/i.test(id)) return;
+        processedKey.current = null;
+        void AsyncStorage.setItem(PENDING_CALL_KEY, id).then(() => {
+          if (mounted) setPendingCallId(id);
+        });
+      }
+    );
+
     // A call that arrives while the app is open goes straight to the ringing screen.
     const receivedSubscription =
       Notifications.addNotificationReceivedListener(notification => {
@@ -290,6 +304,7 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
 
     void (async () => {
       try {
+        await consumeInitialCallNotification();
         const response = await Notifications.getLastNotificationResponseAsync();
         if (response) await queueResponse(response);
 
@@ -401,6 +416,7 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
     return () => {
       mounted = false;
       subscription.remove();
+      callEventSubscription.remove();
       receivedSubscription.remove();
       urlSubscription.remove();
     };
