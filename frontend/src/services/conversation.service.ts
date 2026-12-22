@@ -54,3 +54,6 @@ export async function fetchConversationById(conversationId: string): Promise<Con
   );
   return normalizeConversation(data.conversation);
 }
+export async function deleteConversation(conversationId: string): Promise<void> {
+  await api.delete(`/conversations/${encodeURIComponent(conversationId)}`);
+}

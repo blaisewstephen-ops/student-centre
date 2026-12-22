@@ -376,6 +376,13 @@ if (
       deletedFor: { $ne: new Types.ObjectId(userId) },
     };
 
+    const deletedConversationEntry = ((conversation as any).deletedFor || []).find(
+      (item: any) => String(item.user) === String(userId)
+    );
+    if (deletedConversationEntry) {
+      query.createdAt = { $gt: deletedConversationEntry.at };
+    }
+
     // Stable cursor: include _id so messages sharing a timestamp are not skipped.
     if (typeof before === 'string' && Types.ObjectId.isValid(before)) {
       const beforeMessage = await Message.findOne({

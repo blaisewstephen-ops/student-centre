@@ -1,0 +1,99 @@
+type WorkerEnvironment = Record<string, unknown>;
+
+type WorkerExecutionContext = {
+  waitUntil(promise: Promise<unknown>): void;
+  passThroughOnException(): void;
+};
+
+type ExpressFetchHandler = (
+  request: Request,
+  env: WorkerEnvironment,
+  ctx: WorkerExecutionContext
+) => Promise<Response>;
+
+let apiHandlerPromise: Promise<ExpressFetchHandler> | undefined;
+
+function jsonResponse(
+  body: Record<string, unknown>,
+  status: number,
+  extraHeaders: Record<string, string> = {}
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      ...extraHeaders
+    }
+  });
+}
+
+async function getExpressHandler(): Promise<ExpressFetchHandler> {
+  if (!apiHandlerPromise) {
+    apiHandlerPromise = (async () => {
+      const [appModule, dbModule] = await Promise.all([
+        import("../../src/app"),
+        import("../../src/config/db")
+      ]);
+
+      await dbModule.connectDB();
+
+      // Cloudflare provides this built-in module in its Workers runtime.
+      // @ts-ignore Cloudflare runtime module; resolved by Wrangler.
+      const cloudflareNode = await import("cloudflare:node");
+
+      const server = appModule.default.listen(3000);
+
+      return cloudflareNode.httpServerHandler(
+        server
+      ) as ExpressFetchHandler;
+    })().catch((error) => {
+      apiHandlerPromise = undefined;
+      throw error;
+    });
+  }
+
+  return apiHandlerPromise;
+}
+
+export default {
+  async fetch(
+    request: Request,
+    env: WorkerEnvironment,
+    ctx: WorkerExecutionContext
+  ): Promise<Response> {
+    const url = new URL(request.url);
+
+    // Preserve the deployed preview health-check contract.
+    if (url.pathname === "/health") {
+      if (request.method !== "GET") {
+        return jsonResponse(
+          {
+            status: "method_not_allowed",
+            allowed: ["GET"]
+          },
+          405,
+          { "allow": "GET" }
+        );
+      }
+
+      return jsonResponse({
+        status: "ok",
+        service: "student-centre-worker-preview",
+        migration: "isolated-health-foundation"
+      }, 200);
+    }
+
+    try {
+      const handler = await getExpressHandler();
+      return await handler(request, env, ctx);
+    } catch {
+      console.error("[Worker] Express API initialization or request failed.");
+
+      return jsonResponse(
+        { message: "API temporarily unavailable." },
+        503
+      );
+    }
+  }
+};

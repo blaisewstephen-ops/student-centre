@@ -460,16 +460,15 @@ export default function OnboardingScreen() {
           <View style={styles.illustrationCheckBadge}>
             <Ionicons name="checkmark" size={17} color={colors.white} />
           </View>
-          <Text style={styles.illustrationCaption}>Learn, connect, grow</Text>
+          <Text style={styles.illustrationCaption}>Connect. Do. Achieve</Text>
         </View>
 
         <Text style={styles.welcomeTitle}>Hi, {firstName}!</Text>
         <Text style={styles.welcomeCopy}>
-          We’re grateful to have you here. Please take some time to register your course units so Student Centre can work effectively for you.
+          We’re grateful to have you here.
         </Text>
 
         <Text style={styles.fieldLabel}>Add your course units</Text>
-        <Text style={styles.helperText}>Choose a category, then add each unit. You can add up to 20 units in each group.</Text>
         <View style={styles.categoryButtonStack}>
           {UNIT_GROUPS.map((group) => {
             const selected = activeUnitCategory === group.key;
@@ -536,7 +535,6 @@ export default function OnboardingScreen() {
     return (
       <>
         <Text style={styles.stepTitle}>Your academic path</Text>
-        <Text style={styles.stepSubtitle}>This helps us connect you with relevant students and course communities.</Text>
 
         <Text style={styles.fieldLabel}>Country</Text>
         <TextInput
@@ -559,9 +557,6 @@ export default function OnboardingScreen() {
         />
 
         <Text style={styles.fieldLabel}>Institution category</Text>
-        <Text style={styles.helperText}>
-          Select the type of institution you attend. This is not inferred from name similarity.
-        </Text>
         <View style={styles.choiceWrap}>
           {INSTITUTION_CATEGORIES.map((category) => (
             <Choice
@@ -687,9 +682,6 @@ export default function OnboardingScreen() {
         {isEducation ? (
           <>
             <Text style={styles.fieldLabel}>Subject combinations</Text>
-            <Text style={styles.helperText}>
-              Education students only. Enter each teaching subject or combination on a separate line, or separate entries with commas. These are separate from your course units.
-            </Text>
             <TextInput
               style={[styles.input, { minHeight: 96, textAlignVertical: 'top' }]}
               value={subjectCombinationInput}
@@ -770,7 +762,6 @@ export default function OnboardingScreen() {
           <ReviewList label="Common units" values={draft.commonUnits} />
           <ReviewList label="Other units" values={draft.otherUnits} />
         </View>
-        <Text style={styles.helperText}>Home starts with your first main unit, or the first common or other unit if you have not added a main unit. You can change it at any time.</Text>
       </>
     );
   }

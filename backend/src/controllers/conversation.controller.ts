@@ -149,13 +149,23 @@ export async function getMyConversations(req: Request, res: Response) {
       .populate('lastMessage')
       .sort({ lastMessageAt: -1, updatedAt: -1 });
 
+    const uid = String(currentUserId);
+    const visibleConversations = conversations.filter((conversation) => {
+      const entry = (conversation.deletedFor || []).find((item) => String(item.user) === uid);
+      if (!entry) return true;
+      const last: any = conversation.lastMessage;
+      return Boolean(last?.createdAt) && new Date(last.createdAt).getTime() > new Date(entry.at).getTime();
+    });
+
     const conversationsWithUnread = await Promise.all(
-      conversations.map(async (conversation) => {
+      visibleConversations.map(async (conversation) => {
+        const deletedEntry = (conversation.deletedFor || []).find((item) => String(item.user) === uid);
         const unreadCount = await Message.countDocuments({
           conversation: conversation._id,
           sender: { $ne: currentUserId },
           readBy: { $ne: currentUserId },
           isDeleted: false,
+          ...(deletedEntry ? { createdAt: { $gt: deletedEntry.at } } : {}),
         });
 
         return { ...conversation.toObject(), unreadCount };
@@ -202,5 +212,44 @@ if (
   } catch (error) {
     console.error('[Conversation] GetById error:', error);
     return res.status(500).json({ message: 'Failed to fetch conversation' });
+  }
+}
+
+export async function deleteConversationForMe(req: Request, res: Response) {
+  try {
+    const currentUserId = req.user?.userId;
+
+    if (!currentUserId) {
+      return res.status(401).json({ message: 'Authentication required' });
+    }
+
+    const rawConversationId = req.params.conversationId;
+    const conversationId = Array.isArray(rawConversationId)
+      ? rawConversationId[0]
+      : rawConversationId;
+
+    if (typeof conversationId !== 'string' || !Types.ObjectId.isValid(conversationId)) {
+      return res.status(400).json({ message: 'Invalid conversation ID' });
+    }
+
+    const conversation = await Conversation.findOne({
+      _id: conversationId,
+      participants: currentUserId,
+    });
+
+    if (!conversation) {
+      return res.status(404).json({ message: 'Conversation not found' });
+    }
+
+    const uid = String(currentUserId);
+    const kept = (conversation.deletedFor || []).filter((item) => String(item.user) !== uid);
+    kept.push({ user: new Types.ObjectId(uid), at: new Date() });
+    conversation.deletedFor = kept;
+    await conversation.save();
+
+    return res.status(200).json({ message: 'Conversation deleted.' });
+  } catch (error) {
+    console.error('[Conversation] Delete error:', error);
+    return res.status(500).json({ message: 'Failed to delete conversation' });
   }
 }

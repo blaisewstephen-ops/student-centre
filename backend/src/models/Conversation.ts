@@ -8,6 +8,7 @@ export interface IConversation extends Document {
   groupAvatarUrl?: string;
   lastMessage?: Types.ObjectId;
   lastMessageAt?: Date;
+  deletedFor?: Array<{ user: Types.ObjectId; at: Date }>;
   createdAt: Date;
   updatedAt: Date;
   focusState?: {
@@ -55,6 +56,13 @@ const conversationSchema = new Schema<IConversation>(
     lastMessageAt: {
       type: Date,
     },
+    // Per-person "delete chat": hides everything up to `at` for that person only.
+    deletedFor: [
+      {
+        user: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+        at: { type: Date, required: true },
+      },
+    ],
     focusState: {
       unit: { type: String, trim: true },
       unitName: { type: String, trim: true },

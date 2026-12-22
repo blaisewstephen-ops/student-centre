@@ -21,6 +21,11 @@ import Animated, {
   runOnJS,
 } from 'react-native-reanimated';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { Swipeable } from 'react-native-gesture-handler';
+import { Alert as SwipeAlert } from 'react-native';
+import { Ionicons as SwipeIcon } from '@expo/vector-icons';
+import { useRef as useSwipeRef } from 'react';
+import { deleteConversation as deleteConversationRequest } from '../../services/conversation.service';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../theme/colors';
@@ -82,6 +87,7 @@ export default function MessagesScreen() {
   const { socket, isConnected } = useSocket();
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const swipeRefs = useSwipeRef<Record<string, any>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<TabType>('individuals');
@@ -454,7 +460,60 @@ export default function MessagesScreen() {
     return true;
   });
 
+  function confirmDeleteConversation(item: Conversation) {
+    const id = String((item as any)._id || (item as any).id);
+    SwipeAlert.alert(
+      'Delete chat?',
+      `Delete your conversation with ${getDisplayName(item)}? This only removes it for you.`,
+      [
+        { text: 'Cancel', style: 'cancel', onPress: () => swipeRefs.current[id]?.close() },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteConversationRequest(id);
+              setConversations((current) =>
+                current.filter((c) => String((c as any)._id || (c as any).id) !== id)
+              );
+            } catch {
+              swipeRefs.current[id]?.close();
+              SwipeAlert.alert('Could not delete', 'Check your connection and try again.');
+            }
+          },
+        },
+      ]
+    );
+  }
+
   function renderItem({ item }: { item: Conversation }) {
+    const id = String((item as any)._id || (item as any).id);
+    return (
+      <Swipeable
+        ref={(instance) => {
+          swipeRefs.current[id] = instance;
+        }}
+        overshootLeft={false}
+        friction={2}
+        leftThreshold={40}
+        renderLeftActions={() => (
+          <TouchableOpacity
+            style={{ width: 88, backgroundColor: '#DC2626', justifyContent: 'center', alignItems: 'center' }}
+            onPress={() => confirmDeleteConversation(item)}
+            accessibilityRole="button"
+            accessibilityLabel="Delete conversation"
+          >
+            <SwipeIcon name="trash-outline" size={24} color="#FFFFFF" />
+            <Text style={{ color: '#FFFFFF', fontWeight: '700', marginTop: 4, fontSize: 12 }}>Delete</Text>
+          </TouchableOpacity>
+        )}
+      >
+        <View style={{ backgroundColor: colors.background }}>{renderConversationRow({ item })}</View>
+      </Swipeable>
+    );
+  }
+
+  function renderConversationRow({ item }: { item: Conversation }) {
     const other = getOtherParticipant(item);
     const isOnline = other?.status === 'online';
     const unreadCount = getUnreadCount(item);

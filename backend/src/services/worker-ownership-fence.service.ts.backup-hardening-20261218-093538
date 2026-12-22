@@ -1,0 +1,126 @@
+import mongoose, { type ClientSession } from 'mongoose';
+
+import { WorkerOwnership } from '../models/WorkerOwnership';
+import type { WorkerOwnershipToken } from './worker-ownership.service';
+
+export class WorkerOwnershipLostError extends Error {
+  constructor(workerName: string, generation: number) {
+    super(
+      `Worker "${workerName}" no longer holds ownership generation ${generation}.`
+    );
+    this.name = 'WorkerOwnershipLostError';
+  }
+}
+
+export type WorkerOwnershipOperation<T> = (
+  session: ClientSession
+) => Promise<T>;
+
+function validateToken(token: WorkerOwnershipToken): void {
+  if (!token || typeof token !== 'object') {
+    throw new Error('A valid worker ownership token is required.');
+  }
+
+  if (!token.workerName?.trim()) {
+    throw new Error('Ownership token workerName is invalid.');
+  }
+
+  if (!['node', 'cloudflare'].includes(token.ownerType)) {
+    throw new Error('Ownership token ownerType is invalid.');
+  }
+
+  if (!token.ownerId?.trim()) {
+    throw new Error('Ownership token ownerId is invalid.');
+  }
+
+  if (
+    !Number.isSafeInteger(token.generation) ||
+    token.generation < 1
+  ) {
+    throw new Error('Ownership token generation is invalid.');
+  }
+
+  if (
+    !(token.leaseUntil instanceof Date) ||
+    !Number.isFinite(token.leaseUntil.getTime())
+  ) {
+    throw new Error('Ownership token leaseUntil is invalid.');
+  }
+}
+
+/**
+ * Executes MongoDB-only work under a transaction that conditionally writes
+ * the ownership record before allowing protected application-data writes.
+ *
+ * The ownership write and application-data writes must use the same session.
+ * A concurrent ownership takeover must contend with this write.
+ *
+ * IMPORTANT:
+ * - Every protected database operation must receive and use this session.
+ * - Do not perform network calls or external side effects in operation.
+ * - The MongoDB driver may retry transaction callbacks. Keep operation
+ *   retry-safe and free of external side effects.
+ * - This function does not renew or extend the ownership lease.
+ */
+export async function runWithWorkerOwnershipFence<T>(
+  token: WorkerOwnershipToken,
+  operation: WorkerOwnershipOperation<T>
+): Promise<T> {
+  validateToken(token);
+
+  if (typeof operation !== 'function') {
+    throw new Error('A worker ownership operation is required.');
+  }
+
+  const session = await mongoose.startSession();
+
+  let result!: T;
+  let callbackCompleted = false;
+
+  try {
+    await session.withTransaction(async () => {
+      // A transaction callback can be retried by the MongoDB driver.
+      callbackCompleted = false;
+
+      const now = new Date();
+
+      const ownershipWrite = await WorkerOwnership.updateOne(
+        {
+          workerName: token.workerName,
+          ownerType: token.ownerType,
+          ownerId: token.ownerId,
+          generation: token.generation,
+          leaseUntil: { $gt: now },
+        },
+        {
+          $set: {
+            lastHeartbeatAt: now,
+          },
+        },
+        { session }
+      );
+
+      if (ownershipWrite.matchedCount !== 1) {
+        throw new WorkerOwnershipLostError(
+          token.workerName,
+          token.generation
+        );
+      }
+
+      result = await operation(session);
+      callbackCompleted = true;
+
+      return result;
+    });
+
+    if (!callbackCompleted) {
+      throw new Error(
+        `Worker "${token.workerName}" transaction completed without executing its operation.`
+      );
+    }
+
+    return result;
+  } finally {
+    await session.endSession();
+  }
+}

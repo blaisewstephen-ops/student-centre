@@ -50,6 +50,7 @@ export default function NotificationsScreen() {
   const [selectedItem, setSelectedItem] = useState<AppNotification | null>(null);
   const [menuVisible, setMenuVisible] = useState(false);
   const [statusClock, setStatusClock] = useState(Date.now());
+  const [visibleCount, setVisibleCount] = useState(10);
 
   useEffect(() => {
     const timer = setInterval(() => setStatusClock(Date.now()), 30000);
@@ -362,6 +363,55 @@ export default function NotificationsScreen() {
     }
   };
 
+  // ---- 10 at a time, with one grey timestamp per 10-minute window ----
+  const WINDOW_MS = 10 * 60 * 1000;
+  const visibleNotifications = notifications.slice(0, visibleCount);
+
+  const timeOf = (item: AppNotification): number => {
+    const value = new Date((item as any).createdAt).getTime();
+    return Number.isFinite(value) ? value : 0;
+  };
+  const windowOf = (item: AppNotification): number => Math.floor(timeOf(item) / WINDOW_MS);
+
+  const formatStamp = (time: number): string => {
+    if (!time) return '';
+    const date = new Date(time);
+    const hours = date.getHours();
+    const clock = `${hours % 12 || 12}:${String(date.getMinutes()).padStart(2, '0')} ${hours >= 12 ? 'PM' : 'AM'}`;
+    const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const dayDiff = Math.round((startOfDay(new Date()) - startOfDay(date)) / 86400000);
+    if (dayDiff === 0) return clock;
+    if (dayDiff === 1) return `Yesterday, ${clock}`;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const year = date.getFullYear() === new Date().getFullYear() ? '' : ` ${date.getFullYear()}`;
+    return `${date.getDate()} ${months[date.getMonth()]}${year}, ${clock}`;
+  };
+
+  // The stamp shows the time of the first notification received in that window.
+  const stampFor = (item: AppNotification): string => {
+    const bucket = windowOf(item);
+    let earliest = timeOf(item);
+    for (const other of notifications) {
+      if (windowOf(other) === bucket) earliest = Math.min(earliest, timeOf(other));
+    }
+    return formatStamp(earliest);
+  };
+
+  const renderItemWithStamp = ({ item, index }: { item: AppNotification; index: number }) => {
+    const next = visibleNotifications[index + 1];
+    const showStamp = !next || windowOf(next) !== windowOf(item);
+    return (
+      <View>
+        {renderItem({ item })}
+        {showStamp ? (
+          <Text style={{ alignSelf: 'flex-end', marginRight: 6, marginTop: -4, marginBottom: 10, fontSize: 11, color: '#8A8F98' }}>
+            {stampFor(item)}
+          </Text>
+        ) : null}
+      </View>
+    );
+  };
+
   const renderItem = ({ item }: { item: AppNotification }) => {
     const isPeerRequest = item.type === 'peer_request' || item.type === 'friend_request';
     const isEvent = item.type === 'event';
@@ -507,9 +557,12 @@ export default function NotificationsScreen() {
         </View>
       ) : (
         <FlatList
-          data={notifications}
+          data={visibleNotifications}
           keyExtractor={item => item._id}
-          renderItem={renderItem}
+          onEndReached={() => setVisibleCount(count => (count < notifications.length ? count + 10 : count))}
+          onEndReachedThreshold={0.4}
+          initialNumToRender={10}
+          renderItem={renderItemWithStamp}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           ListHeaderComponent={

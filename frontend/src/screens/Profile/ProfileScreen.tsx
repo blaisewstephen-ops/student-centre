@@ -1302,7 +1302,8 @@ return (
     {imageViewer ? (
       <AuthenticatedImage
         uri={imageViewer.uri}
-        style={{ width: '100%', height: '80%', resizeMode: 'contain' } as any}
+        resizeMode="contain"
+        style={{ width: '100%', height: '80%' }}
         {...(imageViewer.type === 'avatar' ? { cacheUserId: user?.id } : {})}
       />
     ) : null}
@@ -2144,7 +2145,7 @@ const styles = StyleSheet.create({
   mainContainer: { flex: 1, backgroundColor: colors.background },
   container: { flex: 1 },
   contentContainer: { paddingBottom: 110 },
-  bannerContainer: { width: '100%', height: 180, backgroundColor: colors.surfaceLight },
+  bannerContainer: { width: '100%', height: 225, backgroundColor: colors.surfaceLight },
   bannerImage: { width: '100%', height: '100%', position: 'absolute' },
   coverEditButton: { position: 'absolute', right: 14, bottom: 12, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(0,0,0,0.58)', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
   coverRemoveButton: { position: 'absolute', right: 14, top: 12, backgroundColor: 'rgba(0,0,0,0.58)', padding: 8, borderRadius: 18 },
@@ -2153,9 +2154,9 @@ const styles = StyleSheet.create({
   imageActionButton: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 5, paddingHorizontal: 7 },
   imageActionButtonText: { color: colors.textSecondary, fontSize: 12, fontWeight: '600' },
   profileHeaderContainer: { paddingHorizontal: 16, marginBottom: 16 },
-  avatarRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: -40, marginBottom: 8 },
+  avatarRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: -80, marginBottom: 8 },
   avatarContainer: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 4, elevation: 3 },
-  avatarImage: { width: 88, height: 88, borderRadius: 44, borderWidth: 3, borderColor: colors.surface, backgroundColor: colors.primary },
+  avatarImage: { width: 176, height: 176, borderRadius: 88, borderWidth: 3, borderColor: colors.surface, backgroundColor: colors.primary },
   editProfileButton: { backgroundColor: colors.primary, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginBottom: 3 },
   editProfileButtonText: { color: colors.white, fontSize: 14, fontWeight: '700' },
   userDetails: { marginTop: 4 },
