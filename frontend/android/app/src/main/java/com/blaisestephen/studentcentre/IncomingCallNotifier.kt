@@ -162,7 +162,7 @@ object IncomingCallNotifier {
         }
     }
 
-    private fun fetchAvatar(url: String, token: String?): Bitmap? {
+    internal fun fetchAvatar(url: String, token: String?): Bitmap? {
         return try {
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 8000
@@ -188,7 +188,7 @@ object IncomingCallNotifier {
         return out
     }
 
-    private fun letterAvatar(name: String, size: Int = 128): Bitmap {
+    internal fun letterAvatar(name: String, size: Int = 128): Bitmap {
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PRIMARY }

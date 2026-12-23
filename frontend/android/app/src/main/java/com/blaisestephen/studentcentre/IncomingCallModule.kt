@@ -36,7 +36,7 @@ class IncomingCallModule(private val rc: ReactApplicationContext) : ReactContext
 
 class IncomingCallPackage : ReactPackage {
     override fun createNativeModules(rc: ReactApplicationContext): List<NativeModule> =
-        listOf(IncomingCallModule(rc))
+        listOf(IncomingCallModule(rc), CallOverlayModule(rc))
 
     override fun createViewManagers(rc: ReactApplicationContext): List<ViewManager<*, *>> =
         emptyList()
