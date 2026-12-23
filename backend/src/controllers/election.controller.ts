@@ -1,3 +1,4 @@
+import { AcademicCalendar } from '../models/AcademicCalendar';
 import { Request, Response } from 'express';
 import { AcademicProfile } from '../models/AcademicProfile';
 import { Election, ElectionPosition } from '../models/Election';
@@ -67,6 +68,15 @@ async function requireElectionMember(
   return units.some((unit) => normalize(unit) === unitKey);
 }
 
+/** True while the student's academic calendar says the semester has ended. */
+async function isOnSemesterHoliday(userId: string): Promise<boolean> {
+  const calendar: any = await (AcademicCalendar as any)
+    .findOne({ user: userId })
+    .select('semesterStatus')
+    .lean();
+  return calendar?.semesterStatus === 'holiday';
+}
+
 /** Returns the signed-in student's units and elections within those units. */
 export async function getMyElectionContext(req: Request, res: Response) {
   try {
@@ -99,10 +109,13 @@ export async function getMyElectionContext(req: Request, res: Response) {
       .limit(100)
       .lean();
 
+    const onHoliday = await isOnSemesterHoliday(req.user!.userId);
+
     return res.status(200).json({
       institution: profile.institution,
       units,
       elections,
+      onHoliday,
     });
   } catch (error) {
     return serviceError(res, error);
@@ -172,6 +185,13 @@ export async function createElection(req: Request, res: Response) {
   }
 
   try {
+    if (await isOnSemesterHoliday(req.user!.userId)) {
+      return res.status(403).json({
+        message: 'Leadership opens when your next semester begins.',
+        code: 'SEMESTER_HOLIDAY',
+      });
+    }
+
     const election = await startElection(
       req.user!.userId,
       institution,
@@ -187,6 +207,13 @@ export async function createElection(req: Request, res: Response) {
 
 export async function registerForElection(req: Request, res: Response) {
   try {
+    if (await isOnSemesterHoliday(req.user!.userId)) {
+      return res.status(403).json({
+        message: 'Leadership opens when your next semester begins.',
+        code: 'SEMESTER_HOLIDAY',
+      });
+    }
+
     const election = await registerAspirant(
       getElectionId(req),
       req.user!.userId

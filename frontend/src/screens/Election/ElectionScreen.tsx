@@ -50,6 +50,7 @@ interface ElectionItem {
 interface ElectionContext {
   institution: string;
   units: string[];
+  onHoliday?: boolean;
   elections: ElectionItem[];
 }
 
@@ -837,6 +838,78 @@ export default function ElectionScreen() {
         <TouchableOpacity style={styles.primaryButton} onPress={loadContext}>
           <Text style={styles.primaryButtonText}>Try again</Text>
         </TouchableOpacity>
+      </View>
+    );
+  }
+
+  if (context.onHoliday) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          onRequestClose={() => navigation.goBack()}
+        >
+          <View
+            style={{
+              flex: 1,
+              backgroundColor: 'rgba(0,0,0,0.55)',
+              justifyContent: 'center',
+              padding: 24,
+            }}
+          >
+            <View
+              style={{
+                backgroundColor: colors.surface,
+                borderRadius: 20,
+                padding: 24,
+                alignItems: 'center',
+              }}
+            >
+              <Ionicons name="sunny-outline" size={44} color={colors.primary} />
+              <Text
+                style={{
+                  color: colors.textPrimary,
+                  fontSize: 22,
+                  fontWeight: '800',
+                  marginTop: 12,
+                  marginBottom: 10,
+                  textAlign: 'center',
+                }}
+              >
+                Enjoy Your Break
+              </Text>
+              <Text
+                style={{
+                  color: colors.textPrimary,
+                  fontSize: 16,
+                  lineHeight: 24,
+                  textAlign: 'center',
+                  marginBottom: 22,
+                }}
+              >
+                You are currently on holiday. Leadership elections open when your
+                next semester begins, so rest, recharge, and come back then to
+                vie for a leadership seat in your course units.
+              </Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => navigation.goBack()}
+                style={{
+                  backgroundColor: colors.primary,
+                  borderRadius: 999,
+                  paddingHorizontal: 32,
+                  paddingVertical: 13,
+                }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '700' }}>
+                  Got it
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
       </View>
     );
   }

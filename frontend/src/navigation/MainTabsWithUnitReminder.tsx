@@ -16,6 +16,7 @@ import {
 } from '../services/academic-calendar.service';
 import type { AcademicProfile } from '../types/models';
 import { colors } from '../theme/colors';
+import NewSemesterUnitsModal from '../components/common/NewSemesterUnitsModal';
 
 function hasMissingUnitDetails(profile: AcademicProfile): boolean {
   const units = [
@@ -41,6 +42,8 @@ export default function MainTabsWithUnitReminder() {
   const navigation = useNavigation<any>();
   const [reminderVisible, setReminderVisible] = useState(false);
   const [calendarReminderVisible, setCalendarReminderVisible] = useState(false);
+  const [enrollReminderVisible, setEnrollReminderVisible] = useState(false);
+  const [enrollFormVisible, setEnrollFormVisible] = useState(false);
   const [gateStatus, setGateStatus] = useState<'checking' | 'ready' | 'error'>('checking');
   const [retryCount, setRetryCount] = useState(0);
 
@@ -52,6 +55,7 @@ export default function MainTabsWithUnitReminder() {
         setGateStatus('checking');
         setReminderVisible(false);
         setCalendarReminderVisible(false);
+        setEnrollReminderVisible(false);
 
         try {
           const profile = await fetchAcademicProfile();
@@ -68,7 +72,17 @@ export default function MainTabsWithUnitReminder() {
           const response = await fetchAcademicCalendar();
           if (!active) return;
 
-          setCalendarReminderVisible(!hasCompleteAcademicCalendar(response?.calendar));
+          const calendarComplete = hasCompleteAcademicCalendar(response?.calendar);
+          setCalendarReminderVisible(!calendarComplete);
+
+          const noUnits =
+            (profile.mainUnits?.length || 0) +
+              (profile.commonUnits?.length || 0) +
+              (profile.otherUnits?.length || 0) ===
+            0;
+          setEnrollReminderVisible(
+            calendarComplete && response?.calendar?.semesterStatus === 'active' && noUnits,
+          );
           setGateStatus('ready');
         } catch {
           if (active) {
@@ -93,6 +107,16 @@ export default function MainTabsWithUnitReminder() {
   const handleCompleteAcademicCalendar = () => {
     setCalendarReminderVisible(false);
     navigation.navigate('Settings', { openAcademicCalendar: true });
+  };
+
+  const handleEnrollUnits = () => {
+    setEnrollFormVisible(true);
+  };
+
+  const handleUnitsSaved = () => {
+    setEnrollFormVisible(false);
+    setEnrollReminderVisible(false);
+    setRetryCount((count) => count + 1);
   };
 
   if (gateStatus === 'error') {
@@ -175,6 +199,44 @@ export default function MainTabsWithUnitReminder() {
           </View>
         </View>
       </Modal>
+
+      <Modal
+        visible={
+          enrollReminderVisible &&
+          !enrollFormVisible &&
+          !reminderVisible &&
+          !calendarReminderVisible
+        }
+        animationType="fade"
+        presentationStyle="fullScreen"
+        onRequestClose={() => setEnrollReminderVisible(true)}
+      >
+        <View style={styles.container}>
+          <View style={styles.content}>
+            <Text style={styles.calendarEyebrow}>A new semester has begun</Text>
+            <Text style={styles.title}>Enrol your new units</Text>
+            <Text style={styles.message}>
+              Welcome to your new semester! Add the course units you are taking
+              this semester so Student Centre can keep everything in sync. Your
+              previous units are safe in your academic history.
+            </Text>
+
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={handleEnrollUnits}
+              style={styles.button}
+            >
+              <Text style={styles.buttonText}>Enrol new units</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      <NewSemesterUnitsModal
+        visible={enrollFormVisible}
+        onBack={() => setEnrollFormVisible(false)}
+        onSaved={handleUnitsSaved}
+      />
     </>
   );
 }
