@@ -125,7 +125,7 @@ export const mongoCatalogueStore: CatalogueStore = {
     const existing = await AcademicProgramme.findOne({ identityKey, status: 'active' }).lean();
     if (existing) return toProgrammeRow(existing);
 
-    const filter = { identityKey, source: 'student_submission' };
+    const filter = { identityKey, source: 'student_submission' as const };
     let doc: any;
     try {
       doc = await AcademicProgramme.findOneAndUpdate(
