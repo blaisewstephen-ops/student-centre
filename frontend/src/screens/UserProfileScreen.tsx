@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   Alert,
   ScrollView,
   StyleSheet,
@@ -10,6 +11,7 @@ import {
 } from 'react-native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RootStackParamList } from '../navigation/types';
 import { colors } from '../theme/colors';
 import { useAuth } from '../context/AuthContext';
@@ -29,6 +31,9 @@ type Props = NativeStackScreenProps<RootStackParamList, 'UserProfile'>;
 export default function UserProfileScreen({ route, navigation }: Props) {
   const { user } = useAuth();
   const { userId } = route.params;
+  const insets = useSafeAreaInsets();
+  const [sheet, setSheet] = useState<'avatar' | 'cover' | null>(null);
+  const [viewer, setViewer] = useState<'avatar' | 'cover' | null>(null);
 
   const [profile, setProfile] = useState<VisitorProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -186,6 +191,13 @@ export default function UserProfileScreen({ route, navigation }: Props) {
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
       <View style={styles.hero}>
+        <TouchableOpacity
+          activeOpacity={0.9}
+          disabled={!profile.coverImageUrl}
+          onPress={() => setSheet('cover')}
+          accessibilityRole="button"
+          accessibilityLabel="Profile banner options"
+        >
         {profile.coverImageUrl ? (
           <AuthenticatedImage
             uri={profile.coverImageUrl}
@@ -199,8 +211,17 @@ export default function UserProfileScreen({ route, navigation }: Props) {
           </View>
         )}
 
-        <View style={styles.identity}>
-          <View style={styles.avatarFrame}>
+        </TouchableOpacity>
+
+        <View style={styles.identity} pointerEvents="box-none">
+          <TouchableOpacity
+            style={styles.avatarFrame}
+            activeOpacity={0.85}
+            disabled={!profile.avatarUrl}
+            onPress={() => setSheet('avatar')}
+            accessibilityRole="button"
+            accessibilityLabel="Profile picture options"
+          >
             {profile.avatarUrl ? (
               <AuthenticatedImage
                 uri={profile.avatarUrl}
@@ -213,7 +234,7 @@ export default function UserProfileScreen({ route, navigation }: Props) {
                 <Text style={styles.initial}>{profile.displayName.charAt(0).toUpperCase()}</Text>
               </View>
             )}
-          </View>
+          </TouchableOpacity>
           <Text style={styles.name}>{profile.displayName}</Text>
           <Text style={styles.institution}>
             {academic?.institution || 'Institution not shared'}
@@ -281,6 +302,43 @@ export default function UserProfileScreen({ route, navigation }: Props) {
         <Text style={styles.preferenceTitle}>Technology interests</Text>
         {renderValues(preferences?.technologyInterests)}
       </View>
+      <Modal visible={sheet !== null} transparent animationType="slide" onRequestClose={() => setSheet(null)}>
+        <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={() => setSheet(null)}>
+          <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
+            <TouchableOpacity
+              style={styles.sheetRow}
+              onPress={() => {
+                const kind = sheet;
+                setSheet(null);
+                setTimeout(() => setViewer(kind), 250);
+              }}
+            >
+              <Ionicons name="eye-outline" size={22} color={colors.primary} />
+              <Text style={styles.sheetText}>{sheet === 'cover' ? 'See profile banner' : 'See profile picture'}</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      <Modal visible={viewer !== null} animationType="fade" statusBarTranslucent onRequestClose={() => setViewer(null)}>
+        <View style={styles.viewer}>
+          {viewer ? (
+            <AuthenticatedImage
+              uri={viewer === 'cover' ? profile.coverImageUrl : profile.avatarUrl}
+              style={styles.viewerImage}
+              resizeMode="contain"
+            />
+          ) : null}
+          <TouchableOpacity
+            style={[styles.viewerClose, { top: insets.top + 12 }]}
+            onPress={() => setViewer(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+          >
+            <Ionicons name="close" size={26} color="#FFFFFF" />
+          </TouchableOpacity>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -295,6 +353,13 @@ function InfoRow({ label, value }: { label: string; value?: string | null }) {
 }
 
 const styles = StyleSheet.create({
+  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)' },
+  sheet: { backgroundColor: colors.surfaceLight, borderTopLeftRadius: 18, borderTopRightRadius: 18, paddingTop: 10, paddingHorizontal: 20 },
+  sheetRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
+  sheetText: { color: colors.textPrimary, fontSize: 16 },
+  viewer: { flex: 1, justifyContent: 'center', backgroundColor: '#000000' },
+  viewerImage: { width: '100%', height: '80%' },
+  viewerClose: { position: 'absolute', right: 16, padding: 8 },
   screen: { flex: 1, backgroundColor: colors.background },
   content: { paddingBottom: 32 },
   centered: {
@@ -315,28 +380,28 @@ const styles = StyleSheet.create({
     marginTop: 18,
   },
   hero: { backgroundColor: colors.surface, paddingBottom: 18 },
-  cover: { width: '100%', height: 155 },
+  cover: { width: '100%', height: 202 },
   coverPlaceholder: {
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface,
   },
-  identity: { alignItems: 'center', paddingHorizontal: 18 },
+  identity: { alignItems: 'center', paddingHorizontal: 18, marginTop: -79 },
   avatarFrame: {
-    width: 108,
-    height: 108,
-    borderRadius: 54,
+    width: 158,
+    height: 158,
+    borderRadius: 79,
     padding: 4,
     backgroundColor: colors.surfaceLight,
-    marginTop: -54,
+    
   },
-  avatar: { width: 100, height: 100, borderRadius: 50 },
+  avatar: { width: 150, height: 150, borderRadius: 75 },
   avatarPlaceholder: {
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  initial: { color: colors.white, fontSize: 38, fontWeight: '700' },
+  initial: { color: colors.white, fontSize: 57, fontWeight: '700' },
   name: {
     color: colors.textPrimary,
     fontSize: 22,
