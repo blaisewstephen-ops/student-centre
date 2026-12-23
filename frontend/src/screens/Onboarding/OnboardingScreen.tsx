@@ -1,5 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { getCode } from 'country-list';
+import { useEffect as useCatalogueEffect, useRef as useCatalogueRef } from 'react';
+import {
+  searchAcademicInstitutions,
+  searchAcademicProgrammes,
+  type AcademicProgrammeSearchOption,
+} from '../../services/academic-profile.service';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -88,6 +94,30 @@ export default function OnboardingScreen() {
   const [isLoadingCatalogueUnits, setIsLoadingCatalogueUnits] = useState(false);
   const [catalogueMessage, setCatalogueMessage] = useState('');
   const [institutionCatalogueMessage, setInstitutionCatalogueMessage] = useState('');
+  const [selectedInstitution, setSelectedInstitution] = useState<AcademicInstitutionOption | null>(null);
+  const [selectedProgramme, setSelectedProgramme] = useState<AcademicProgrammeSearchOption | null>(null);
+  const [programmeResults, setProgrammeResults] = useState<AcademicProgrammeSearchOption[]>([]);
+  const institutionSearchSeq = useCatalogueRef(0);
+  const programmeSearchSeq = useCatalogueRef(0);
+
+  // A selection is only valid for the exact country, category and name it was made with.
+  useCatalogueEffect(() => {
+    if (!selectedInstitution) return;
+    const code = getCode(draft.country.trim());
+    if (
+      draft.institution.trim() !== selectedInstitution.name ||
+      institutionCategory !== selectedInstitution.institutionCategory ||
+      code !== selectedInstitution.countryCode
+    ) {
+      setSelectedInstitution(null);
+    }
+  }, [draft.institution, draft.country, institutionCategory, selectedInstitution]);
+
+  useCatalogueEffect(() => {
+    if (selectedProgramme && draft.program.trim() !== selectedProgramme.name) {
+      setSelectedProgramme(null);
+    }
+  }, [draft.program, selectedProgramme]);
   const firstName = user?.displayName?.trim().split(/\s+/)[0] || user?.username || 'there';
 
   const levelValue = draft.levelOfStudy === 'Other' ? otherLevel.trim() : draft.levelOfStudy;
@@ -118,85 +148,91 @@ export default function OnboardingScreen() {
   async function searchInstitutions() {
     const countryCode = getCode(draft.country.trim());
     if (!countryCode) {
-      setInstitutionCatalogueMessage('Enter a recognized country name to search the catalogue. Manual entry is still available.');
+      setInstitutionCatalogueMessage('Enter a recognized country name to search. Manual entry is still available.');
       setInstitutionResults([]);
       return;
     }
-    if (!draft.institution.trim()) {
-      setInstitutionCatalogueMessage('Enter part or all of your institution name first.');
+    if (!institutionCategory) {
+      setInstitutionCatalogueMessage('Select your institution category first.');
+      return;
+    }
+    const query = draft.institution.trim();
+    if (query.length < 2) {
+      setInstitutionCatalogueMessage('Enter at least two characters of your institution name.');
       return;
     }
 
+    const seq = ++institutionSearchSeq.current;
     setIsSearchingInstitutions(true);
-    setInstitutionCatalogueMessage('');
+    setInstitutionCatalogueMessage('Searching institutions...');
     setInstitutionResults([]);
+    setSelectedInstitution(null);
     try {
-      const results = await listAcademicInstitutions(countryCode, draft.institution.trim());
-      setInstitutionResults(results);
-      setInstitutionCatalogueMessage(results.length ? 'Choose the matching institution below.' : 'No verified institution match found. You can continue with manual entry.');
+      const { institutions } = await searchAcademicInstitutions(countryCode, institutionCategory, query);
+      if (seq !== institutionSearchSeq.current) return;
+      setInstitutionResults(institutions);
+      setInstitutionCatalogueMessage(
+        institutions.length
+          ? 'Choose the matching institution below, or keep what you typed.'
+          : 'No matching institution found. You can continue with manual entry.'
+      );
     } catch {
-      setInstitutionCatalogueMessage('Institution search is unavailable right now. You can continue with manual entry.');
+      if (seq !== institutionSearchSeq.current) return;
+      setInstitutionCatalogueMessage('Institution search failed. Check your connection and try again, or continue with manual entry.');
     } finally {
-      setIsSearchingInstitutions(false);
+      if (seq === institutionSearchSeq.current) setIsSearchingInstitutions(false);
     }
   }
 
   async function searchProgrammeOfferings() {
-    if (!institutionId) {
-      setCatalogueMessage('Select a catalogue institution first, or continue with manual entry.');
-      return;
-    }
-    if (!draft.program.trim()) {
-      setCatalogueMessage('Enter part or all of your programme name first.');
+    const query = draft.program.trim();
+    if (query.length < 2) {
+      setCatalogueMessage('Enter at least two characters of your programme name.');
       return;
     }
 
+    const seq = ++programmeSearchSeq.current;
     setIsSearchingOfferings(true);
-    setCatalogueMessage('');
-    setOfferingResults([]);
+    setCatalogueMessage('Searching programmes...');
+    setProgrammeResults([]);
+    setSelectedProgramme(null);
     try {
-      const results = await listAcademicProgrammeOfferings(institutionId, draft.program.trim());
-      setOfferingResults(results);
-      setCatalogueMessage(results.length ? 'Choose the matching programme below.' : 'No verified programme match found. You can continue with manual entry.');
+      const results = await searchAcademicProgrammes(query);
+      if (seq !== programmeSearchSeq.current) return;
+      setProgrammeResults(results);
+      setCatalogueMessage(
+        results.length
+          ? 'Choose the matching programme below, or keep what you typed.'
+          : 'No matching programme found. You can continue with manual entry.'
+      );
     } catch {
-      setCatalogueMessage('Programme search is unavailable right now. You can continue with manual entry.');
+      if (seq !== programmeSearchSeq.current) return;
+      setCatalogueMessage('Programme search failed. Check your connection and try again, or continue with manual entry.');
     } finally {
-      setIsSearchingOfferings(false);
+      if (seq === programmeSearchSeq.current) setIsSearchingOfferings(false);
     }
   }
 
   async function selectInstitution(item: AcademicInstitutionOption) {
-    setInstitutionId(item.id);
-    setProgrammeOfferingId(undefined);
-    setOfferingResults([]);
-    setCatalogueUnits([]);
-    setDraft((current) => ({ ...current, institution: item.name, program: '', subjectCombinations: [] }));
-    setSubjectCombinationInput('');
-    setCatalogueMessage('Institution selected. Enter your programme name and search for a verified offering.');
+    setSelectedInstitution(item);
+    setDraft((current) => ({ ...current, institution: item.name }));
+    setInstitutionResults([]);
+    setInstitutionCatalogueMessage('');
     setErrorMessage('');
   }
 
-  async function selectProgramme(item: AcademicProgrammeOfferingOption) {
-    if (!institutionId) return;
-    setProgrammeOfferingId(item.id);
+  async function selectProgramme(item: AcademicProgrammeSearchOption) {
+    const isEducationProgramme = /\beducation(al)?\b/i.test(item.name);
+    setSelectedProgramme(item);
+    setProgrammeResults([]);
+    setCatalogueMessage('');
     setDraft((current) => ({
       ...current,
-      program: item.localTitle,
-      ...(/\beducation(al)?\b/i.test(item.localTitle) ? {} : { subjectCombinations: [] }),
+      program: item.name,
+      ...(isEducationProgramme ? {} : { subjectCombinations: [] }),
     }));
-    if (!/\beducation(al)?\b/i.test(item.localTitle)) setSubjectCombinationInput('');
-    setCatalogueUnits([]);
-    setCatalogueMessage('Programme selected. Loading its course units...');
-    setIsLoadingCatalogueUnits(true);
-    try {
-      const units = await listAcademicCourseUnits(institutionId, item.id);
-      setCatalogueUnits(units);
-      setCatalogueMessage(units.length ? 'Select any course units you want to add to your profile.' : 'No active course units are listed for this programme yet. You can add units manually.');
-    } catch {
-      setCatalogueMessage('Course units could not be loaded. You can still add them manually.');
-    } finally {
-      setIsLoadingCatalogueUnits(false);
-    }
+    if (!isEducationProgramme) setSubjectCombinationInput('');
+    setErrorMessage('');
   }
 
   function addCatalogueUnit(unit: AcademicCatalogueCourseUnit) {
@@ -372,6 +408,9 @@ export default function OnboardingScreen() {
         ...draft,
         institutionCategory,
         subjectCombinations: isEducation ? subjectCombinationValues : [],
+        ...(getCode(draft.country.trim()) ? { countryCode: getCode(draft.country.trim()) as string } : {}),
+        catalogueInstitutionId: selectedInstitution ? selectedInstitution.id : null,
+        catalogueProgrammeId: selectedProgramme ? selectedProgramme.id : null,
         ...(institutionId && programmeOfferingId
           ? { institutionId, programmeOfferingId }
           : {}),
@@ -602,7 +641,7 @@ export default function OnboardingScreen() {
         {institutionCatalogueMessage ? (
           <Text style={styles.helperText}>{institutionCatalogueMessage}</Text>
         ) : null}
-        {institutionId ? <Text style={styles.catalogueSelected}>Catalogue institution selected</Text> : null}
+        {selectedInstitution ? <Text style={styles.catalogueSelected}>Catalogue institution selected</Text> : null}
         {institutionResults.map((item) => (
           <TouchableOpacity
             key={item.id}
@@ -644,6 +683,7 @@ export default function OnboardingScreen() {
             setOfferingResults([]);
             setCatalogueUnits([]);
             setCatalogueMessage('');
+            setProgrammeResults([]);
             if (!/\beducation(al)?\b/i.test(value)) {
               setSubjectCombinationInput('');
               updateDraft('subjectCombinations', []);
@@ -657,24 +697,21 @@ export default function OnboardingScreen() {
         <TouchableOpacity
           style={styles.catalogueSearchButton}
           onPress={searchProgrammeOfferings}
-          disabled={!institutionId || isSearchingOfferings}
+          disabled={isSearchingOfferings}
         >
           {isSearchingOfferings
             ? <ActivityIndicator color={colors.white} />
             : <Text style={styles.lookupButtonText}>Search programmes</Text>}
         </TouchableOpacity>
-        {programmeOfferingId ? <Text style={styles.catalogueSelected}>Catalogue programme selected</Text> : null}
-        {offeringResults.map((item) => (
+        {selectedProgramme ? <Text style={styles.catalogueSelected}>Catalogue programme selected</Text> : null}
+        {programmeResults.map((item) => (
           <TouchableOpacity
             key={item.id}
             style={styles.catalogueOption}
             onPress={() => selectProgramme(item)}
           >
-            <Text style={styles.catalogueOptionTitle}>{item.localTitle}</Text>
-            <Text style={styles.catalogueOptionMeta}>
-              {item.localProgrammeCode ? `${item.localProgrammeCode} · ` : ''}
-              {item.fieldOfStudy.title}
-            </Text>
+            <Text style={styles.catalogueOptionTitle}>{item.name}</Text>
+            {item.verified ? <Text style={styles.catalogueOptionMeta}>Verified</Text> : null}
           </TouchableOpacity>
         ))}
         {catalogueMessage ? <Text style={styles.helperText}>{catalogueMessage}</Text> : null}

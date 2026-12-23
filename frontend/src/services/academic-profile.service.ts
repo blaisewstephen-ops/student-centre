@@ -6,6 +6,9 @@ export type AcademicProfileDraft = Omit<AcademicProfile, 'id' | 'activeUnit' | '
 export type AcademicProfileCompletionInput = AcademicProfileDraft & {
   institutionId?: string;
   programmeOfferingId?: string;
+  countryCode?: string;
+  catalogueInstitutionId?: string | null;
+  catalogueProgrammeId?: string | null;
 };
 
 export interface AcademicInstitutionOption {
@@ -13,6 +16,16 @@ export interface AcademicInstitutionOption {
   name: string;
   countryCode: string;
   institutionType: string;
+  institutionCategory?: string;
+  exactMatch?: boolean;
+  ambiguous?: boolean;
+}
+
+export interface AcademicProgrammeSearchOption {
+  id: string;
+  name: string;
+  verified: boolean;
+  source: string;
 }
 
 export interface AcademicProgrammeOfferingOption {
@@ -115,4 +128,28 @@ export async function updateActiveUnit(unit: string): Promise<AcademicProfile> {
     { unit }
   );
   return data.profile;
+}
+
+export async function searchAcademicInstitutions(
+  countryCode: string,
+  category: string,
+  q: string
+): Promise<{ institutions: AcademicInstitutionOption[]; suggestionsAvailable: boolean }> {
+  const { data } = await api.get<{
+    institutions: AcademicInstitutionOption[];
+    suggestionsAvailable: boolean;
+  }>('/academic-catalogue/institution-suggestions', {
+    params: { countryCode, category, q, limit: 10 },
+  });
+  return data;
+}
+
+export async function searchAcademicProgrammes(
+  q: string
+): Promise<AcademicProgrammeSearchOption[]> {
+  const { data } = await api.get<{ programmes: AcademicProgrammeSearchOption[] }>(
+    '/academic-catalogue/programme-search',
+    { params: { q, limit: 15 } }
+  );
+  return data.programmes;
 }

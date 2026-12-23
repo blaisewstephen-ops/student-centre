@@ -24,6 +24,8 @@ export interface IAcademicProfile extends Document {
   user: Types.ObjectId;
   institutionId?: Types.ObjectId;
   programmeOfferingId?: Types.ObjectId;
+  catalogueInstitutionId?: Types.ObjectId;
+  catalogueProgrammeId?: Types.ObjectId;
   country: string;
   institution: string;
   institutionCategory?: 'university' | 'college' | 'polytechnic' | 'national_polytechnic' | 'tvet' | 'vocational' | 'specialized' | 'other';
@@ -94,6 +96,15 @@ const academicProfileSchema = new Schema<IAcademicProfile>(
     programmeOfferingId: {
       type: Schema.Types.ObjectId,
       ref: 'AcademicProgrammeOffering',
+    },
+    // Set only when the student picked a suggestion; manual entries stay unlinked.
+    catalogueInstitutionId: {
+      type: Schema.Types.ObjectId,
+      ref: 'AcademicInstitution',
+    },
+    catalogueProgrammeId: {
+      type: Schema.Types.ObjectId,
+      ref: 'AcademicProgramme',
     },
     country: { type: String, required: true, trim: true, maxlength: 80 },
     institution: { type: String, required: true, trim: true, maxlength: 120 },

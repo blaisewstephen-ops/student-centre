@@ -27,6 +27,8 @@ export interface IAcademicProgramme extends Document {
   fieldMappingEvidence: IAcademicProgrammeEvidence[];
   verifiedAt?: Date;
   verifiedBy?: Types.ObjectId;
+  identityKey?: string;
+  source?: 'catalogue' | 'student_submission';
   status: 'active' | 'inactive';
   createdAt: Date;
   updatedAt: Date;
@@ -114,6 +116,12 @@ const academicProgrammeSchema = new Schema<IAcademicProgramme>(
       default: 'active',
       required: true,
     },
+    identityKey: { type: String, trim: true, maxlength: 180 },
+    source: {
+      type: String,
+      enum: ['catalogue', 'student_submission'],
+      default: 'catalogue',
+    },
   },
   { timestamps: true }
 );
@@ -165,6 +173,14 @@ academicProgrammeSchema.index({
   fieldMappingStatus: 1,
   status: 1,
 });
+
+academicProgrammeSchema.index({ identityKey: 1, status: 1 });
+
+// One student-submitted entry per identity; race-safe via the database.
+academicProgrammeSchema.index(
+  { identityKey: 1 },
+  { unique: true, partialFilterExpression: { source: 'student_submission' } }
+);
 
 export const AcademicProgramme = model<IAcademicProgramme>(
   'AcademicProgramme',

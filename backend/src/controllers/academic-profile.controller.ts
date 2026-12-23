@@ -1,3 +1,4 @@
+import { recordAcademicSubmissionsSafe } from '../services/academic-catalogue.store';
 import { Request, Response } from 'express';
 import { AcademicProfile } from '../models/AcademicProfile';
 import {
@@ -68,6 +69,7 @@ export async function completeAcademicProfile(req: Request, res: Response) {
           }
         : undefined
     );
+    await recordAcademicSubmissionsSafe(req.user!.userId, body, validation.value);
     return res.status(200).json({ profile: toAcademicProfileDto(profile) });
   } catch (error) {
     if (error instanceof AcademicCatalogueSelectionError) {
@@ -125,6 +127,7 @@ export async function editAcademicProfile(req: Request, res: Response) {
       catalogueSelection,
       explicitlyClearCatalogueRefs
     );
+    await recordAcademicSubmissionsSafe(req.user!.userId, body, validation.value);
 
     return res.status(200).json({
       profile: toAcademicProfileDto(profile),
