@@ -431,7 +431,7 @@ function RingingWaves() {
 export default function CallScreen({ route, navigation }: Props) {
   const { callId, autoAction } = route.params;
   const { user } = useAuth();
-  const { session, startSession, setMinimized, endSession } = useCallSession();
+  const { session, startSession, setMinimized, endSession, watchOutgoing, finishOutgoing } = useCallSession();
 
   const [call, setCall] = useState<CallInvitationDto | null>(null);
   const [tokenData, setTokenData] = useState<CallAccessTokenDto | null>(
@@ -578,6 +578,7 @@ export default function CallScreen({ route, navigation }: Props) {
 
     try {
       const updated = await endCallInvitation(callId);
+      finishOutgoing(callId);
       endSession();
       setCall(updated);
       setTokenData(null);
@@ -627,6 +628,29 @@ export default function CallScreen({ route, navigation }: Props) {
   useEffect(() => {
     clearPendingBubble(callId);
   }, [callId, clearPendingBubble]);
+
+  const isOutgoing = !!call && !!user?.id && getPersonId(call.caller) === user.id;
+
+  useEffect(() => {
+    if (!call || !isOutgoing) return;
+    if (call.status === 'ringing') watchOutgoing(callId);
+    else finishOutgoing(callId, call.status);
+  }, [call?.status, isOutgoing, callId]);
+
+  // Leaving a ringing call any other way still leaves a bubble to cancel it.
+  const leaveRef = React.useRef(() => {});
+  leaveRef.current = () => {
+    if (!call || !isOutgoing || call.status !== 'ringing') return;
+    const other: any = typeof call.recipient === 'string' ? null : call.recipient;
+    startPendingBubble({
+      callId,
+      callType: call.callType,
+      peerName: getPersonName(call.recipient),
+      peerAvatar: other?.avatarUrl ? getMediaUrl(other.avatarUrl) : null,
+      role: 'caller',
+    });
+  };
+  useEffect(() => () => leaveRef.current(), []);
 
   const minimizeRingingCall = () => {
     if (!call) return;

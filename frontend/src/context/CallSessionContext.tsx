@@ -24,6 +24,7 @@ import {
   declineCallInvitation,
 } from '../services/call.service';
 import CallBubble from '../components/call/CallBubble';
+import { useOutgoingRing } from '../components/call/useOutgoingRing';
 import {
   Alert as OverlayAlert,
   AppState as OverlayAppState,
@@ -77,6 +78,8 @@ interface CallSessionValue {
   setMinimized: (callId: string, minimized: boolean) => void;
   endSession: () => void;
   endCall: () => Promise<void>;
+  watchOutgoing: (callId: string) => void;
+  finishOutgoing: (callId: string, status?: string) => void;
 }
 
 const CallSessionContext = createContext<CallSessionValue | null>(null);
@@ -104,12 +107,14 @@ export function CallSessionProvider({
   const [pendingCall, setPendingCall] = useState<PendingCall | null>(null);
   const sessionRef = useRef<CallSession | null>(null);
   sessionRef.current = session;
+  const { watchOutgoing, finishOutgoing, ringToast } = useOutgoingRing();
 
   const callId = session?.callId ?? null;
   const callType = session?.callType ?? 'audio';
 
   const startSession = useCallback(
     (params: Omit<CallSession, 'minimized'>, minimized: boolean = false) => {
+      finishOutgoing(params.callId);
       setRoom(new Room());
       setPendingCall(null);
       setSession({ ...params, minimized });
@@ -218,6 +223,7 @@ export function CallSessionProvider({
   }, []);
 
   const closePendingCall = useCallback(async (call: PendingCall) => {
+    finishOutgoing(call.callId);
     setPendingCall(null);
     try {
       if (call.role === 'recipient') await declineCallInvitation(call.callId);
@@ -259,6 +265,7 @@ export function CallSessionProvider({
             starting = false;
           }
         } else if (call.status !== 'ringing') {
+          finishOutgoing(pendingCall.callId, call.status);
           setPendingCall(current =>
             current?.callId === pendingCall.callId ? null : current
           );
@@ -417,6 +424,8 @@ export function CallSessionProvider({
 
   const value = useMemo<CallSessionValue>(
     () => ({
+      watchOutgoing,
+      finishOutgoing,
       session,
       audioReady,
       audioError,
@@ -449,6 +458,7 @@ export function CallSessionProvider({
       <RoomContext.Provider value={room}>
         <View style={styles.root}>
           {children}
+          {ringToast}
 
           {session && audioReady ? (
             <LiveKitRoom
