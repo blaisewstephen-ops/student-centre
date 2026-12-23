@@ -1,4 +1,7 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import NetInfo from '@react-native-community/netinfo';
+import axios from 'axios';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Modal,
   StyleSheet,
@@ -6,7 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 
 import TabNavigator from './TabNavigator';
 import { fetchAcademicProfile } from '../services/academic-profile.service';
@@ -38,66 +41,119 @@ function hasMissingUnitDetails(profile: AcademicProfile): boolean {
   });
 }
 
+// No response or a server fault says nothing about the student's academic data.
+function isTemporaryFailure(error: unknown): boolean {
+  if (!axios.isAxiosError(error)) return false;
+  const status = error.response?.status;
+  return !status || status >= 500 || status === 408 || status === 429;
+}
+
 export default function MainTabsWithUnitReminder() {
   const navigation = useNavigation<any>();
   const [reminderVisible, setReminderVisible] = useState(false);
   const [calendarReminderVisible, setCalendarReminderVisible] = useState(false);
   const [enrollReminderVisible, setEnrollReminderVisible] = useState(false);
   const [enrollFormVisible, setEnrollFormVisible] = useState(false);
-  const [gateStatus, setGateStatus] = useState<'checking' | 'ready' | 'error'>('checking');
+  const [gateStatus, setGateStatus] = useState<'checking' | 'ready' | 'deferred' | 'error'>('checking');
   const [retryCount, setRetryCount] = useState(0);
+  const [focusTick, setFocusTick] = useState(0);
+  const [online, setOnline] = useState<boolean | null>(null);
+  const retryAttempt = useRef(0);
+  const isFocused = useIsFocused();
+  const insets = useSafeAreaInsets();
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let first = true;
+    const unsubscribe = NetInfo.addEventListener((state) => {
+      const usable = state.isConnected !== false && state.isInternetReachable !== false;
+      clearTimeout(timer);
+      if (!usable || first) setOnline(usable);
+      else timer = setTimeout(() => setOnline(true), 2000);
+      first = false;
+    });
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
-      let active = true;
-
-      async function checkRequiredAcademicDetails() {
-        setGateStatus('checking');
-        setReminderVisible(false);
-        setCalendarReminderVisible(false);
-        setEnrollReminderVisible(false);
-
-        try {
-          const profile = await fetchAcademicProfile();
-          if (!active) return;
-
-          const missingUnitDetails = hasMissingUnitDetails(profile);
-          setReminderVisible(missingUnitDetails);
-
-          if (missingUnitDetails) {
-            setGateStatus('ready');
-            return;
-          }
-
-          const response = await fetchAcademicCalendar();
-          if (!active) return;
-
-          const calendarComplete = hasCompleteAcademicCalendar(response?.calendar);
-          setCalendarReminderVisible(!calendarComplete);
-
-          const noUnits =
-            (profile.mainUnits?.length || 0) +
-              (profile.commonUnits?.length || 0) +
-              (profile.otherUnits?.length || 0) ===
-            0;
-          setEnrollReminderVisible(
-            calendarComplete && response?.calendar?.semesterStatus === 'active' && noUnits,
-          );
-          setGateStatus('ready');
-        } catch {
-          if (active) {
-            setGateStatus('error');
-          }
-        }
-      }
-
-      void checkRequiredAcademicDetails();
-
-      return () => {
-        active = false;
-      };
-    }, [retryCount]),
+      setFocusTick((tick) => tick + 1);
+    }, []),
   );
+
+  useEffect(() => {
+    if (online === null || focusTick === 0) return;
+
+    let active = true;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const hideReminders = () => {
+      setReminderVisible(false);
+      setCalendarReminderVisible(false);
+      setEnrollReminderVisible(false);
+    };
+
+    if (!online) {
+      retryAttempt.current = 0;
+      hideReminders();
+      setGateStatus('deferred');
+      return;
+    }
+
+    async function checkRequiredAcademicDetails() {
+      setGateStatus((status) => (status === 'deferred' ? status : 'checking'));
+      hideReminders();
+
+      try {
+        const profile = await fetchAcademicProfile();
+        if (!active) return;
+
+        const missingUnitDetails = hasMissingUnitDetails(profile);
+        setReminderVisible(missingUnitDetails);
+
+        if (missingUnitDetails) {
+          retryAttempt.current = 0;
+          setGateStatus('ready');
+          return;
+        }
+
+        const response = await fetchAcademicCalendar();
+        if (!active) return;
+
+        const calendarComplete = hasCompleteAcademicCalendar(response?.calendar);
+        setCalendarReminderVisible(!calendarComplete);
+
+        const noUnits =
+          (profile.mainUnits?.length || 0) +
+            (profile.commonUnits?.length || 0) +
+            (profile.otherUnits?.length || 0) ===
+          0;
+        setEnrollReminderVisible(
+          calendarComplete && response?.calendar?.semesterStatus === 'active' && noUnits,
+        );
+        retryAttempt.current = 0;
+        setGateStatus('ready');
+      } catch (error) {
+        if (!active) return;
+        if (!isTemporaryFailure(error)) {
+          setGateStatus('error');
+          return;
+        }
+        setGateStatus('deferred');
+        const delay = Math.min(5000 * 2 ** retryAttempt.current++, 60000);
+        retryTimer = setTimeout(() => setRetryCount((count) => count + 1), delay);
+      }
+    }
+
+    void checkRequiredAcademicDetails();
+
+    return () => {
+      active = false;
+      clearTimeout(retryTimer);
+    };
+  }, [online, focusTick, retryCount]);
 
   const handleUpdateCourseUnits = () => {
     setReminderVisible(false);
@@ -146,10 +202,18 @@ export default function MainTabsWithUnitReminder() {
         pointerEvents={gateStatus === 'checking' ? 'none' : 'auto'}
       >
         <TabNavigator />
+          {gateStatus === 'deferred' && (
+            <View pointerEvents="none" style={[styles.banner, { bottom: 72 + Math.max(insets.bottom, 8) }]}>
+              <Text style={styles.bannerText}>
+                {online ? 'Can’t reach Students’ Centre. We’ll keep trying.' : 'You’re offline. Showing saved content.'}
+              </Text>
+            </View>
+          )}
+
       </View>
 
       <Modal
-        visible={reminderVisible}
+        visible={isFocused && reminderVisible}
         animationType="fade"
         presentationStyle="fullScreen"
         onRequestClose={() => setReminderVisible(true)}
@@ -173,7 +237,7 @@ export default function MainTabsWithUnitReminder() {
       </Modal>
 
       <Modal
-        visible={calendarReminderVisible && !reminderVisible}
+        visible={isFocused && calendarReminderVisible && !reminderVisible}
         animationType="fade"
         presentationStyle="fullScreen"
         onRequestClose={() => setCalendarReminderVisible(true)}
@@ -202,7 +266,7 @@ export default function MainTabsWithUnitReminder() {
 
       <Modal
         visible={
-          enrollReminderVisible &&
+          isFocused && enrollReminderVisible &&
           !enrollFormVisible &&
           !reminderVisible &&
           !calendarReminderVisible
@@ -242,6 +306,8 @@ export default function MainTabsWithUnitReminder() {
 }
 
 const styles = StyleSheet.create({
+  banner: { position: 'absolute', alignSelf: 'center', backgroundColor: '#333333', borderRadius: 18, paddingHorizontal: 14, paddingVertical: 7 },
+  bannerText: { color: '#FFFFFF', fontSize: 13 },
   container: {
     flex: 1,
     backgroundColor: colors.background,

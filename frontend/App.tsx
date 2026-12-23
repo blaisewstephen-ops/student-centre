@@ -13,6 +13,7 @@ import { SocketProvider } from './src/context/SocketContext';
 import { NotificationProvider } from './src/context/NotificationContext';
 import { CallSessionProvider } from './src/context/CallSessionContext';
 import RootNavigator from './src/navigation/RootNavigator';
+import ConnectionToast from './src/components/common/ConnectionToast';
 import CallNotificationRouter from './src/navigation/CallNotificationRouter';
 import { RootStackParamList } from './src/navigation/types';
 
@@ -72,6 +73,7 @@ export default function App() {
                 <CallNotificationRouter navigationRef={navigationRef} navigationReady={navigationReady} />
               </NavigationContainer>
               </CallSessionProvider>
+                <ConnectionToast />
             </NotificationProvider>
           </SocketProvider>
         </AuthProvider>

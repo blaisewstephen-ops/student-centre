@@ -104,6 +104,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(nextUser);
   }, []);
 
+  const cacheProfile = (uid: string | undefined, profile: User) => {
+    if (uid) void AsyncStorage.setItem(`cachedProfile:${uid}`, JSON.stringify(profile)).catch(() => undefined);
+  };
+
   const applyFirebaseUser = useCallback((firebaseUser: FirebaseUser | null) => {
     setIsEmailVerified(Boolean(firebaseUser?.emailVerified));
   }, []);
@@ -415,6 +419,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function verifyEmail(email?: string, code?: string) {
     if (authProvider === 'firebase') {
       const profile = await syncEmailVerification();
+      cacheProfile(auth?.currentUser?.uid, profile);
       applyUser(profile);
       setIsEmailVerified(true);
       setToken(await getFirebaseIdToken(true));
@@ -493,12 +498,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function refreshUser(): Promise<User> {
+    const uid = auth?.currentUser?.uid;
     if (authProvider === 'firebase') {
       await getFirebaseIdToken(true);
     }
 
     const currentUser = await fetchCurrentUser();
     applyUser(currentUser);
+    cacheProfile(uid, currentUser);
     return currentUser;
   }
 
