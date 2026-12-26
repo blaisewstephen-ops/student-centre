@@ -2,6 +2,11 @@ import { Router } from 'express';
 import { getUserProfile, updateOwnProfile, updateOwnProfileDetails, searchUsers, getUserDirectory, getMyPeers, getMyPeerRequests, requestPeer, cancelPeerRequest, acceptPeerRequest, rejectPeerRequest, getMuteStatus, muteUser, unmuteUser, registerPushToken, unregisterPushToken } from '../controllers/user.controller';
 import { requireAuth } from '../middleware/auth.middleware';
 import {
+  getDeletionStatus,
+  requestDeletion,
+  withdrawDeletion,
+} from '../controllers/account-deletion.controller';
+import {
   createProfileImageUploadUrl,
   completeProfileImageUpload,
   getProfileImage,
@@ -11,6 +16,9 @@ import {
 const router = Router();
 
 router.get('/directory', requireAuth, getUserDirectory);
+router.get('/me/deletion', requireAuth, getDeletionStatus);
+router.post('/me/deletion', requireAuth, requestDeletion);
+router.delete('/me/deletion', requireAuth, withdrawDeletion);
 router.post('/push-token', requireAuth, registerPushToken);
 router.delete('/push-token', requireAuth, unregisterPushToken);
 router.get('/mute/:userId', requireAuth, getMuteStatus);

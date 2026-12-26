@@ -30,6 +30,10 @@ export interface IUser extends Document {
   };
   status: 'online' | 'offline' | 'away';
   lastSeen: Date;
+  deletionRequestedAt?: Date;
+  deletionScheduledFor?: Date;
+  deletionReminder7Sent?: boolean;
+  deletionReminder1Sent?: boolean;
   isVerified: boolean;
   onboardingComplete: boolean;
   authVersion: number;
@@ -137,6 +141,10 @@ const userSchema = new Schema<IUser>(
       type: Date,
       default: Date.now,
     },
+    deletionRequestedAt: { type: Date, select: false },
+    deletionScheduledFor: { type: Date, select: false, index: true },
+    deletionReminder7Sent: { type: Boolean, select: false, default: false },
+    deletionReminder1Sent: { type: Boolean, select: false, default: false },
     isVerified: {
       type: Boolean,
       default: false,

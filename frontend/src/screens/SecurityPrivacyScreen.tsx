@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   ScrollView,
@@ -16,6 +18,11 @@ import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors } from '../theme/colors';
+import {
+  fetchDeletionStatus,
+  requestAccountDeletion,
+  withdrawAccountDeletion,
+} from '../services/account-deletion.service';
 import { useAuth } from '../context/AuthContext';
 import {
   requestPasswordChangeCode,
@@ -27,6 +34,8 @@ import {
   reauthenticateFirebasePassword,
   updateReauthenticatedFirebasePassword,
 } from '../services/firebase-auth.service';
+
+const PRIVACY_POLICY_URL = 'https://autumn-lab-2418.brilliant-blaise-stephen.workers.dev/';
 
 type ModalStep = 'current' | 'email' | 'code' | 'update' | 'logout' | null;
 
@@ -68,6 +77,8 @@ export default function SecurityPrivacyScreen() {
   const [confirmPassword, setConfirmPassword] = useState('');
 
   const [busy, setBusy] = useState(false);
+  const [deletionDate, setDeletionDate] = useState<string | null>(null);
+  const [deletionBusy, setDeletionBusy] = useState(false);
   const [error, setError] = useState('');
   const [toastVisible, setToastVisible] = useState(false);
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
@@ -80,6 +91,25 @@ export default function SecurityPrivacyScreen() {
     const timeout = setTimeout(() => setToastVisible(false), 3000);
     return () => clearTimeout(timeout);
   }, [toastVisible]);
+
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      fetchDeletionStatus()
+        .then((date) => {
+          if (active) setDeletionDate(date);
+        })
+        .catch(() => undefined);
+    };
+
+    load();
+    const unsubscribe = navigation.addListener('focus', load);
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [navigation]);
 
   const accountEmail = (user?.email || '').trim().toLowerCase();
   const enteredEmail = email.trim().toLowerCase();
@@ -115,6 +145,12 @@ export default function SecurityPrivacyScreen() {
   const showComingSoon = () => {
     setToastVisible(false);
     requestAnimationFrame(() => setToastVisible(true));
+  };
+
+  const openPrivacyPolicy = () => {
+    Linking.openURL(PRIVACY_POLICY_URL).catch(() => {
+      Alert.alert('Unable to open page', 'Please try again in a moment.');
+    });
   };
 
   const handleCurrentPassword = async () => {
@@ -230,6 +266,60 @@ export default function SecurityPrivacyScreen() {
     }
   };
 
+  const deletionLabel = deletionDate
+    ? new Date(deletionDate).toLocaleDateString(undefined, {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      })
+    : '';
+
+  const submitDeletionRequest = async () => {
+    setDeletionBusy(true);
+    try {
+      const date = await requestAccountDeletion();
+      setDeletionDate(date);
+      Alert.alert(
+        'Deletion scheduled',
+        'Your account will be deleted in 30 days. You can keep using Student Centre and withdraw this request here at any time.'
+      );
+    } catch (err) {
+      Alert.alert('Unable to schedule deletion', getErrorMessage(err));
+    } finally {
+      setDeletionBusy(false);
+    }
+  };
+
+  const confirmDeleteAccount = () => {
+    Alert.alert(
+      'Delete account?',
+      'Do you want to delete this account? It will be permanently deleted in 30 days. Until then you can keep using Student Centre and withdraw this request at any time.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Yes',
+          style: 'destructive',
+          onPress: () => {
+            void submitDeletionRequest();
+          },
+        },
+      ]
+    );
+  };
+
+  const withdrawDeletion = async () => {
+    setDeletionBusy(true);
+    try {
+      await withdrawAccountDeletion();
+      setDeletionDate(null);
+      Alert.alert('Request withdrawn', 'Your account will not be deleted.');
+    } catch (err) {
+      Alert.alert('Unable to withdraw request', getErrorMessage(err));
+    } finally {
+      setDeletionBusy(false);
+    }
+  };
+
   const handleLogout = async () => {
     setBusy(true);
     setError('');
@@ -321,6 +411,25 @@ export default function SecurityPrivacyScreen() {
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
           </TouchableOpacity>
+
+          <View style={styles.separator} />
+
+          <TouchableOpacity
+            style={styles.option}
+            onPress={openPrivacyPolicy}
+            activeOpacity={0.75}
+          >
+            <View style={styles.optionIcon}>
+              <Ionicons name="document-text-outline" size={22} color={colors.primary} />
+            </View>
+            <View style={styles.optionText}>
+              <Text style={styles.optionTitle}>Privacy policy</Text>
+              <Text style={styles.optionDescription}>
+                Read how Student Centre handles your data
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+          </TouchableOpacity>
         </View>
 
         <View style={styles.logoutArea}>
@@ -335,6 +444,59 @@ export default function SecurityPrivacyScreen() {
             <Ionicons name="log-out-outline" size={21} color={colors.primary} />
             <Text style={styles.logoutText}>Log Out</Text>
           </TouchableOpacity>
+
+          {deletionDate ? (
+            <>
+              <Text
+                style={{
+                  color: colors.textSecondary,
+                  fontSize: 14,
+                  lineHeight: 21,
+                  textAlign: 'center',
+                  marginTop: 18,
+                }}
+              >
+                Your account is scheduled for deletion on {deletionLabel}. You can keep using
+                Student Centre until then.
+              </Text>
+              <TouchableOpacity
+                style={[
+                  styles.logoutButton,
+                  { marginTop: 12, backgroundColor: colors.primary, borderColor: colors.primary },
+                ]}
+                onPress={withdrawDeletion}
+                disabled={deletionBusy}
+                activeOpacity={0.75}
+              >
+                {deletionBusy ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Ionicons name="refresh-outline" size={21} color="#FFFFFF" />
+                    <Text style={[styles.logoutText, { color: '#FFFFFF' }]}>
+                      Withdraw deletion request
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </>
+          ) : (
+            <TouchableOpacity
+              style={[styles.logoutButton, { marginTop: 12, borderColor: '#D93025' }]}
+              onPress={confirmDeleteAccount}
+              disabled={deletionBusy}
+              activeOpacity={0.75}
+            >
+              {deletionBusy ? (
+                <ActivityIndicator color="#D93025" />
+              ) : (
+                <>
+                  <Ionicons name="trash-outline" size={21} color="#D93025" />
+                  <Text style={[styles.logoutText, { color: '#D93025' }]}>Delete account</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          )}
         </View>
       </ScrollView>
 
