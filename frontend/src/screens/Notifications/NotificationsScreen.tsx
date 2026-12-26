@@ -150,6 +150,11 @@ export default function NotificationsScreen() {
         return;
       }
 
+      if ((item.type as string) === 'account_deletion') {
+        navigation.navigate('MainTabs', { screen: 'SecurityPrivacy' });
+        return;
+      }
+
       if (item.type === 'academic_calendar' &&
           (item.academicCampaignType === 'semester_completion' ||
            item.academicCampaignType === 'semester_commencement')) {

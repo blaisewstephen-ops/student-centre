@@ -60,6 +60,8 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
   const [pendingDiscussion, setPendingDiscussion] = useState<PendingDiscussion | null>(null);
   const [pendingElection, setPendingElection] = useState<PendingElection | null>(null);
   const [pendingAcademicCalendar, setPendingAcademicCalendar] = useState(false);
+  const [pendingAccountDeletion, setPendingAccountDeletion] = useState(false);
+  const processedAccountDeletionKey = useRef<string | null>(null);
   const [pendingAcademicCampaignId, setPendingAcademicCampaignId] = useState<string | null>(null);
   const processedAcademicCampaignKey = useRef<string | null>(null);
   const processedAcademicCalendarKey = useRef<string | null>(null);
@@ -167,6 +169,12 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
         } catch (error) {
           console.warn('[Event routing] Could not save tapped event:', error);
         }
+        return;
+      }
+
+      if (data?.type === 'account_deletion') {
+        if (mounted) setPendingAccountDeletion(true);
+        Notifications.clearLastNotificationResponse();
         return;
       }
 
@@ -662,6 +670,41 @@ export default function CallNotificationRouter({ navigationRef, navigationReady 
     setPendingAcademicCampaignId(null);
   }, [
     pendingAcademicCampaignId,
+    user?.id,
+    user?.onboardingComplete,
+    user?.isVerified,
+    isLoading,
+    authProvider,
+    navigationRef,
+    navigationReady,
+  ]);
+
+  useEffect(() => {
+    if (
+      !pendingAccountDeletion ||
+      !navigationReady ||
+      isLoading ||
+      !user ||
+      !user.onboardingComplete ||
+      (authProvider === 'firebase' && !user.isVerified)
+    ) {
+      return;
+    }
+
+    const processingKey = user.id;
+    if (processedAccountDeletionKey.current === processingKey) return;
+    processedAccountDeletionKey.current = processingKey;
+
+    if (!navigationRef.isReady()) {
+      processedAccountDeletionKey.current = null;
+      return;
+    }
+
+    (navigationRef as any).navigate('MainTabs', { screen: 'SecurityPrivacy' });
+    processedAccountDeletionKey.current = null;
+    setPendingAccountDeletion(false);
+  }, [
+    pendingAccountDeletion,
     user?.id,
     user?.onboardingComplete,
     user?.isVerified,

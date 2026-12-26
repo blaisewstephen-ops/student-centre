@@ -18,7 +18,8 @@ export type NotificationType =
   | 'incoming_call'
   | 'event'
   | 'discussion'
-  | 'academic_calendar';
+  | 'academic_calendar'
+  | 'account_deletion';
 
 export interface INotification extends Document {
   _id: Types.ObjectId;
@@ -90,6 +91,7 @@ const notificationSchema = new Schema<INotification>(
         'event',
         'discussion',
         'academic_calendar',
+        'account_deletion',
       ],
       required: true,
     },

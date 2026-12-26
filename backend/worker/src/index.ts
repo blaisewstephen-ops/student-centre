@@ -3,7 +3,7 @@ import { handleAsNodeRequest } from "cloudflare:node";
 import http from "node:http";
 
 // Bump the suffix to force a fresh Durable Object instance on the next deploy.
-const DO_INSTANCE_NAME = "student-centre-api-v9";
+const DO_INSTANCE_NAME = "student-centre-api-v10";
 
 interface Env {
   STUDENT_CENTRE_API: DurableObjectNamespace<StudentCentreApi>;
@@ -77,7 +77,7 @@ export class StudentCentreApi extends DurableObject<Env> {
     try {
       await this.initializeExpress();
 
-      const [reminders, elections, calls, calendar, campaigns, reconciliation, cleanup] =
+      const [reminders, elections, calls, calendar, campaigns, reconciliation, cleanup, accountDeletion] =
         await Promise.all([
           import("../../src/workers/event-reminder.worker"),
           import("../../src/workers/election-deadline.worker"),
@@ -85,7 +85,8 @@ export class StudentCentreApi extends DurableObject<Env> {
           import("../../src/workers/academic-calendar-lifecycle.worker"),
           import("../../src/workers/academic-campaign-delivery.worker"),
           import("../../src/workers/academic-campaign-reconciliation.worker"),
-          import("../../src/workers/message-attachment-cleanup.worker")
+          import("../../src/workers/message-attachment-cleanup.worker"),
+          import("../../src/workers/account-deletion.worker")
         ]);
 
       const run = async (name: string, task: () => Promise<unknown>) => {
@@ -112,6 +113,7 @@ export class StudentCentreApi extends DurableObject<Env> {
       await run("calendar-transitions", () => calendar.processAcademicCalendarTransitions());
       await run("campaign-delivery", () => campaigns.processDueAcademicCampaigns());
       await run("attachment-cleanup", () => cleanup.processMessageAttachmentCleanup());
+      await run("account-deletion", () => accountDeletion.processAccountDeletions());
 
       if (new Date().getUTCMinutes() % 10 === 0) {
         await run("campaign-reconciliation", () =>
