@@ -3,7 +3,7 @@ import { handleAsNodeRequest } from "cloudflare:node";
 import http from "node:http";
 
 // Bump the suffix to force a fresh Durable Object instance on the next deploy.
-const DO_INSTANCE_NAME = "student-centre-api-v10";
+const DO_INSTANCE_NAME = "student-centre-api-v11";
 
 interface Env {
   STUDENT_CENTRE_API: DurableObjectNamespace<StudentCentreApi>;
@@ -29,12 +29,13 @@ function jsonResponse(
  * Owns the Express application and MongoDB connection.
  * All database-backed API requests execute inside this object.
  */
+const g = globalThis as any;
+
 export class StudentCentreApi extends DurableObject<Env> {
-  private initializationPromise?: Promise<void>;
 
   private initializeExpress(): Promise<void> {
-    if (!this.initializationPromise) {
-      this.initializationPromise = (async () => {
+    if (!g.__scApiInit) {
+      g.__scApiInit = (async () => {
         const [appModule, dbModule, socketLib, socketInit] = await Promise.all([
           import("../../src/app"),
           import("../../src/config/db"),
@@ -55,16 +56,34 @@ export class StudentCentreApi extends DurableObject<Env> {
         socketInit.initSockets(io);
 
         await new Promise<void>((resolve, reject) => {
-          httpServer.once("error", reject);
-          httpServer.listen(3000, () => resolve());
+          const reuse = (error: any) => {
+            if (String(error?.code || error?.message || "").includes("EADDRINUSE")) {
+              console.warn("[StudentCentreApi] Port 3000 already in use; reusing the earlier server.");
+              if (g.__scIo) app.set("io", g.__scIo);
+              resolve();
+              return true;
+            }
+            return false;
+          };
+          httpServer.once("error", (error) => {
+            if (!reuse(error)) reject(error);
+          });
+          try {
+            httpServer.listen(3000, () => {
+              g.__scIo = io;
+              resolve();
+            });
+          } catch (error) {
+            if (!reuse(error)) reject(error);
+          }
         });
       })().catch((error) => {
-        this.initializationPromise = undefined;
+        g.__scApiInit = undefined;
         throw error;
       });
     }
 
-    return this.initializationPromise;
+    return g.__scApiInit;
   }
 
   private jobsRunning = false;
