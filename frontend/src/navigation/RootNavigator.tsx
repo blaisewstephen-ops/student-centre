@@ -17,6 +17,7 @@ import VerifyEmailScreen from '../screens/Auth/VerifyEmailScreen';
 import ForgotPasswordScreen from '../screens/Auth/ForgotPasswordScreen';
 import ResetPasswordScreen from '../screens/Auth/ResetPasswordScreen';
 import OnboardingScreen from '../screens/Onboarding/OnboardingScreen';
+import MfaChallengeScreen from '../screens/Auth/MfaChallengeScreen';
 
 import DrawerNavigator from './DrawerNavigator';
 
@@ -54,7 +55,7 @@ function LoadingScreen() {
 }
 
 export default function RootNavigator() {
-  const { user, isLoading, authProvider } = useAuth();
+  const { user, isLoading, authProvider, mfaRequired } = useAuth();
 
   if (isLoading) {
     return <LoadingScreen />;
@@ -66,7 +67,9 @@ export default function RootNavigator() {
         headerShown: false,
       }}
     >
-      {!user ? (
+      {mfaRequired ? (
+        <Stack.Screen name="MfaChallenge" component={MfaChallengeScreen} />
+      ) : !user ? (
         <>
           <Stack.Screen
             name="Login"

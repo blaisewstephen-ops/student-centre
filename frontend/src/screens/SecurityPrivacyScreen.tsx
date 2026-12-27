@@ -24,6 +24,8 @@ import {
   withdrawAccountDeletion,
 } from '../services/account-deletion.service';
 import { useAuth } from '../context/AuthContext';
+import TwoStepVerification from './Security/TwoStepVerification';
+import { reauthenticateKeepingMfa } from '../services/mfa.service';
 import {
   requestPasswordChangeCode,
   verifyPasswordChangeCode,
@@ -80,6 +82,7 @@ export default function SecurityPrivacyScreen() {
   const [deletionDate, setDeletionDate] = useState<string | null>(null);
   const [deletionBusy, setDeletionBusy] = useState(false);
   const [error, setError] = useState('');
+  const [twoStepVisible, setTwoStepVisible] = useState(false);
   const [toastVisible, setToastVisible] = useState(false);
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -164,7 +167,7 @@ export default function SecurityPrivacyScreen() {
 
     try {
       if (authProvider === 'firebase') {
-        await reauthenticateFirebasePassword(currentPassword);
+        await reauthenticateKeepingMfa(() => reauthenticateFirebasePassword(currentPassword));
       } else {
         await verifyCurrentPassword(currentPassword);
       }
@@ -397,7 +400,7 @@ export default function SecurityPrivacyScreen() {
 
           <TouchableOpacity
             style={styles.option}
-            onPress={showComingSoon}
+            onPress={() => setTwoStepVisible(true)}
             activeOpacity={0.75}
           >
             <View style={styles.optionIcon}>
@@ -499,6 +502,8 @@ export default function SecurityPrivacyScreen() {
           )}
         </View>
       </ScrollView>
+
+      <TwoStepVerification visible={twoStepVisible} onClose={() => setTwoStepVisible(false)} />
 
       {toastVisible && (
         <View style={[styles.toast, { bottom: Math.max(insets.bottom, 16) + 12 }]}>

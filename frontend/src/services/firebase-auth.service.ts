@@ -555,3 +555,47 @@ export async function updateReauthenticatedFirebasePassword(
     throw mapFirebaseError(error);
   }
 }
+
+/** True when the signed-in account has a password (not Google-only). */
+export function hasPasswordProvider(): boolean {
+  const current = getFirebaseAuth().currentUser;
+  return Boolean(current?.providerData.some((p) => p.providerId === 'password'));
+}
+
+/** Confirms a Google-only account by asking it to sign in with Google again. */
+export async function reauthenticateWithGoogle(): Promise<void> {
+  const firebaseUser = getFirebaseAuth().currentUser;
+
+  if (!firebaseUser) {
+    throw new AuthenticationError(
+      'Your session has expired. Please sign in again.',
+      'AUTH_REQUIRED',
+      401
+    );
+  }
+
+  try {
+    if (!googleSignInConfigured) {
+      GoogleSignin.configure({ webClientId: GOOGLE_WEB_CLIENT_ID });
+      googleSignInConfigured = true;
+    }
+
+    await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    const response = await GoogleSignin.signIn();
+
+    if (response.type !== 'success' || !response.data.idToken) {
+      throw new AuthenticationError('Google sign-in was cancelled.', 'GOOGLE_SIGN_IN_CANCELLED');
+    }
+
+    await reauthenticateWithCredential(
+      firebaseUser,
+      GoogleAuthProvider.credential(response.data.idToken)
+    );
+  } catch (error) {
+    if (error instanceof AuthenticationError) {
+      throw error;
+    }
+
+    throw mapFirebaseError(error);
+  }
+}

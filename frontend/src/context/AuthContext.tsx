@@ -37,6 +37,8 @@ import {
   syncEmailVerification,
 } from '../services/firebase-auth.service';
 import { auth, authProvider, type AuthProvider } from '../services/firebase';
+import { api } from '../services/api';
+import { isMfaRequired } from '../services/mfa.service';
 import { registerPushNotifications, unregisterPushNotifications } from '../services/push-notification.service';
 
 interface PendingGoogleRegistration {
@@ -51,6 +53,9 @@ interface AuthContextValue {
   authProvider: AuthProvider;
   /** Firebase's view of email verification; Mongo remains the access gate. */
   isEmailVerified: boolean;
+  /** True while a signed-in account still has to pass its second step. */
+  mfaRequired: boolean;
+  completeMfa: () => Promise<void>;
   pendingGoogleRegistration: PendingGoogleRegistration | null;
   signInWithGoogle: () => Promise<boolean>;
   completeGoogleRegistration: (
@@ -92,6 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isEmailVerified, setIsEmailVerified] = useState(false);
+  const [mfaRequired, setMfaRequired] = useState(false);
   const [pendingGoogleRegistration, setPendingGoogleRegistration] =
     useState<PendingGoogleRegistration | null>(null);
   const pendingRegistration = useRef(false);
@@ -124,6 +130,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     let active = true;
 
+    // Any request answered with "second step required" sends the student to the
+    // verification screen instead of failing quietly.
+    const mfaInterceptor = api.interceptors.response.use(undefined, (error) => {
+      if (active && isMfaRequired(error)) {
+        setMfaRequired(true);
+        applyUser(null);
+      }
+      return Promise.reject(error);
+    });
+
     async function loadProfile(firebaseUser: FirebaseUser) {
       const cacheKey = `cachedProfile:${firebaseUser.uid}`;
       if (!currentUserRef.current) {
@@ -152,6 +168,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         );
       } catch (error) {
         if (!active) return;
+
+        if (isMfaRequired(error)) {
+          // Signed in, but the second step is still outstanding.
+          applyUser(null);
+          setMfaRequired(true);
+          return;
+        }
 
         if (isProfileNotFound(error)) {
           // A profile is created right after Firebase signup. Ignore the
@@ -186,6 +209,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!firebaseUser) {
         pendingRegistration.current = false;
         setPendingGoogleRegistration(null);
+        setMfaRequired(false);
         applyUser(null);
         setToken(null);
         setIsLoading(false);
@@ -218,6 +242,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isMounted.current = false;
       unsubscribeAuth();
       unsubscribeToken();
+      api.interceptors.response.eject(mfaInterceptor);
     };
   }, [applyFirebaseUser]);
 
@@ -278,6 +303,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             'PROFILE_NOT_FOUND',
             404
           );
+        }
+        if (isMfaRequired(error)) {
+          setMfaRequired(true);
+          setToken(await getFirebaseIdToken());
+          return;
         }
         throw error;
       }
@@ -341,6 +371,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setToken(await getFirebaseIdToken());
         return false;
       } catch (error) {
+        if (isMfaRequired(error)) {
+          pendingRegistration.current = false;
+          setMfaRequired(true);
+          setToken(await getFirebaseIdToken());
+          return false;
+        }
+
         if (!isProfileNotFound(error)) {
           throw error;
         }
@@ -497,6 +534,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     applyUser(newUser);
   }
 
+  /** Called by the verification screen once the second step has passed. */
+  async function completeMfa(): Promise<void> {
+    const uid = auth?.currentUser?.uid;
+    const profile = await fetchCurrentUser();
+    applyUser(profile);
+    cacheProfile(uid, profile);
+    setIsEmailVerified(Boolean(auth?.currentUser?.emailVerified || profile.isVerified));
+    setMfaRequired(false);
+    setToken(await getFirebaseIdToken());
+  }
+
   async function refreshUser(): Promise<User> {
     const uid = auth?.currentUser?.uid;
     if (authProvider === 'firebase') {
@@ -523,6 +571,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await AsyncStorage.removeItem('authToken');
     } finally {
       pushRegistrationToken.current = null;
+      setMfaRequired(false);
       pendingRegistration.current = false;
       setPendingGoogleRegistration(null);
       setToken(null);
@@ -539,6 +588,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading,
         authProvider,
         isEmailVerified,
+        mfaRequired,
+        completeMfa,
         pendingGoogleRegistration,
         signInWithGoogle,
         completeGoogleRegistration,

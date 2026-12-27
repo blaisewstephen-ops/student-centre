@@ -51,6 +51,7 @@ export type RootStackParamList = {
     | { token?: string; oobCode?: string; mode?: string }
     | undefined;
   Onboarding: undefined;
+  MfaChallenge: undefined;
 
   // Authenticated application
   MainTabs: NavigatorScreenParams<DrawerParamList>;
