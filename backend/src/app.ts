@@ -18,6 +18,8 @@ import postRoutes from './routes/post.routes';
 import resourceRoutes from './routes/resource.routes';
 import eventRoutes from './routes/event.routes';
 import callRoutes from './routes/call.routes';
+import adminRoutes from './routes/admin.routes';
+import appReleaseRoutes from './routes/app-release.routes';
 import { errorHandler } from './middleware/error.middleware';
 
 const app: Application = express();
@@ -66,6 +68,8 @@ app.use('/api/posts', postRoutes);
 app.use('/api/resources', resourceRoutes);
 app.use('/api/schedule', eventRoutes);
 app.use('/api/calls', callRoutes);
+app.use('/api/admin', adminRoutes);
+app.use(appReleaseRoutes);
 
 app.use(errorHandler);
 
