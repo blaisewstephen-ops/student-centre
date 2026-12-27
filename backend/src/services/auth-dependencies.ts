@@ -46,7 +46,7 @@ export function createDefaultAuthDependencies(): AuthDependencies {
         .exec() as unknown as Promise<AuthUser | null>,
     findUserByFirebaseUid: (uid) =>
       User.findOne({ firebaseUid: uid })
-        .select('isVerified')
+        .select('isVerified mfaEnabled mfaVerifiedAuthTimes')
         .lean()
         .exec() as unknown as Promise<AuthUser | null>,
   };

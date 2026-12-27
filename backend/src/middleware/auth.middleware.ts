@@ -1,3 +1,4 @@
+import { mfaBlocks, type MfaGateUser } from '../utils/mfa-gate';
 import { Request, Response, NextFunction } from 'express';
 
 import { FirebaseAuthError } from '../services/firebase-auth.errors';
@@ -13,6 +14,7 @@ export type { AuthDependencies, AuthUser } from '../services/auth-dependencies';
 type TokenKind = 'legacy' | 'firebase';
 
 interface FirebaseAuthOptions {
+  enforceMfa?: boolean;
   /** Load the Mongo user mapped to the Firebase UID. */
   loadAccount: boolean;
   /** Reject tokens whose email is unverified or whose Mongo profile is unverified. */
@@ -165,6 +167,14 @@ async function authenticateFirebase(
       return;
     }
 
+    if (
+      options.enforceMfa &&
+      mfaBlocks(user as unknown as MfaGateUser, decoded as unknown as { auth_time?: number })
+    ) {
+      respond(res, 403, 'Two-step verification is required.', 'MFA_REQUIRED');
+      return;
+    }
+
     req.user = {
       userId: user._id.toString(),
       firebaseUid: decoded.uid,
@@ -258,6 +268,7 @@ export function createRequireAuth(
     await authenticateFirebase(deps, token, req, res, next, {
       loadAccount: true,
       requireVerified: true,
+      enforceMfa: true,
     });
   };
 }
@@ -293,6 +304,7 @@ export function createRequireAuthOrFirebaseAccount(
     await authenticateFirebase(deps, token, req, res, next, {
       loadAccount: true,
       requireVerified: false,
+      enforceMfa: true,
     });
   };
 }

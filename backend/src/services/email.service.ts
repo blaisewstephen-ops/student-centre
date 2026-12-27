@@ -91,3 +91,31 @@ export async function sendPasswordResetEmail(
   }
 }
 
+export async function sendMfaCodeEmail(
+  to: string,
+  code: string,
+  purpose: 'enrol' | 'login'
+): Promise<void> {
+  const reason =
+    purpose === 'enrol'
+      ? 'Use this code to add this email as your Student Centre recovery email.'
+      : 'Use this code to finish signing in to Student Centre.';
+
+  const { error } = await resend.emails.send({
+    from: process.env.EMAIL_FROM || 'Student Centre <onboarding@resend.dev>',
+    to,
+    subject: 'Your Student Centre verification code',
+    text: reason + '\n\nCode: ' + code + '\n\nIt expires in 10 minutes. If you did not ask for this, someone may know your password: change it in Security and Privacy.',
+    html:
+      '<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:24px">' +
+      '<h2 style="color:#129A51;margin:0 0 12px">Student Centre</h2>' +
+      '<p>' + reason + '</p>' +
+      '<p style="font-size:32px;font-weight:700;letter-spacing:6px;margin:20px 0">' + code + '</p>' +
+      '<p style="color:#555">This code expires in 10 minutes. If you did not ask for it, someone may know your password. Change it in Security and Privacy.</p>' +
+      '</div>',
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Email provider rejected the message');
+  }
+}

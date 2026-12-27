@@ -19,6 +19,7 @@ import resourceRoutes from './routes/resource.routes';
 import eventRoutes from './routes/event.routes';
 import callRoutes from './routes/call.routes';
 import adminRoutes from './routes/admin.routes';
+import mfaRoutes from './routes/mfa.routes';
 import appReleaseRoutes from './routes/app-release.routes';
 import { errorHandler } from './middleware/error.middleware';
 
@@ -69,6 +70,7 @@ app.use('/api/resources', resourceRoutes);
 app.use('/api/schedule', eventRoutes);
 app.use('/api/calls', callRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/mfa', mfaRoutes);
 app.use(appReleaseRoutes);
 
 // Google Search Console ownership file: keep it, or verification is lost.

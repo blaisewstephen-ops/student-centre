@@ -6,6 +6,7 @@ import {
 } from '../services/auth-dependencies';
 import { FirebaseAuthError } from '../services/firebase-auth.errors';
 import { detectTokenKind, isLegacyTokenError } from '../utils/auth-token';
+import { mfaBlocks, type MfaGateUser } from '../utils/mfa-gate';
 
 export interface AuthenticatedSocket extends Socket {
   /** Mongo `_id` as a string; every existing handler depends on this. */
@@ -81,6 +82,11 @@ async function authenticateFirebase(
 
     if (decoded.email_verified !== true || !user.isVerified) {
       next(new Error('EMAIL_NOT_VERIFIED'));
+      return;
+    }
+
+    if (mfaBlocks(user as unknown as MfaGateUser, decoded as unknown as { auth_time?: number })) {
+      next(new Error('MFA_REQUIRED'));
       return;
     }
 

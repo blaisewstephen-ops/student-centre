@@ -19,7 +19,7 @@ function escapeHtml(value: string): string {
 router.get('/.well-known/assetlinks.json', (_req: Request, res: Response) => {
   res.json([
     {
-      relation: ['delegate_permission/common.handle_all_urls'],
+      relation: ['delegate_permission/common.handle_all_urls', 'delegate_permission/common.get_login_creds'],
       target: {
         namespace: 'android_app',
         package_name: PACKAGE_NAME,
