@@ -10,9 +10,10 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Types } from 'mongoose';
 import { AppRelease } from '../models/AppRelease';
+import type { AppReleaseStatus } from '../models/AppRelease';
 import { APK_MIME, getStorage } from '../services/app-release.service';
 
-const LOCKED_STATUSES = ['published', 'superseded', 'withdrawn'];
+const LOCKED_STATUSES: AppReleaseStatus[] = ['published', 'superseded', 'withdrawn'];
 const MIN_APK_BYTES = 1_000_000;
 const MAX_APK_BYTES = 500_000_000;
 const VERSION_NAME = /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,29}$/;
