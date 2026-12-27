@@ -71,6 +71,11 @@ app.use('/api/calls', callRoutes);
 app.use('/api/admin', adminRoutes);
 app.use(appReleaseRoutes);
 
+// Google Search Console ownership file: keep it, or verification is lost.
+app.get('/google2ef874c137e5d841.html', (_req, res) => {
+  res.type('text/html').send('google-site-verification: google2ef874c137e5d841.html');
+});
+
 app.use(errorHandler);
 
 export default app;
