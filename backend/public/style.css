@@ -47,3 +47,11 @@ progress{width:100%;height:12px;accent-color:var(--primary);margin-top:10px}
 .toast.error{background:#b3261e}
 .hidden{display:none}
 footer{text-align:center;margin-top:28px}
+.lead{max-width:34em;margin:0 auto 1.2em;color:var(--muted)}
+.group{margin:18px 0}
+.group h3{color:var(--primary);margin-bottom:.2em}
+.group p{margin:.2em 0}
+details{border-top:1px solid var(--border);padding:12px 0}
+details:first-of-type{border-top:0}
+summary{cursor:pointer;font-weight:600}
+details p{margin:.6em 0 0;color:var(--muted)}

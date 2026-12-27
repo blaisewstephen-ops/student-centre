@@ -10,5 +10,8 @@
   Content-Security-Policy: default-src 'self'; img-src 'self' data:; connect-src 'self' https://*.r2.cloudflarestorage.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
+  X-Robots-Tag: noindex, nofollow
   Referrer-Policy: no-referrer
   Cache-Control: no-store
+/images/*
+  Cache-Control: public, max-age=86400
