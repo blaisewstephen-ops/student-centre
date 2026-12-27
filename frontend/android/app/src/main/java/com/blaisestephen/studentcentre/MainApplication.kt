@@ -25,6 +25,7 @@ class MainApplication : Application(), ReactApplication {
             PackageList(this).packages.apply {
               add(NativeDownloadPackage())
               add(IncomingCallPackage())
+              add(AppUpdaterPackage())
               // Packages that cannot be autolinked yet can be added manually here.
             }
 

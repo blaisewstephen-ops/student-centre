@@ -64,8 +64,10 @@
         "EXPO_PUBLIC_FIREBASE_PROJECT_ID": "student-centre01",
         "EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET": "student-centre01.firebasestorage.app",
         "EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID": "883293758915",
-        "EXPO_PUBLIC_FIREBASE_APP_ID": "1:883293758915:web:14b1467182613293708976"
-      }
+        "EXPO_PUBLIC_FIREBASE_APP_ID": "1:883293758915:web:14b1467182613293708976",
+        "EXPO_PUBLIC_DISTRIBUTION": "direct"
+      },
+      "autoIncrement": true
     }
   },
   "submit": {

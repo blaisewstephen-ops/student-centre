@@ -14,6 +14,7 @@ import { NotificationProvider } from './src/context/NotificationContext';
 import { CallSessionProvider } from './src/context/CallSessionContext';
 import RootNavigator from './src/navigation/RootNavigator';
 import ConnectionToast from './src/components/common/ConnectionToast';
+import UpdateGate from './src/components/common/UpdateGate';
 import CallNotificationRouter from './src/navigation/CallNotificationRouter';
 import { RootStackParamList } from './src/navigation/types';
 
@@ -74,6 +75,7 @@ export default function App() {
               </NavigationContainer>
               </CallSessionProvider>
                 <ConnectionToast />
+                <UpdateGate />
             </NotificationProvider>
           </SocketProvider>
         </AuthProvider>
