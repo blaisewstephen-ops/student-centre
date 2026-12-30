@@ -32,6 +32,7 @@ import * as EmailVerificationReservationModule from '../models/EmailVerification
 import * as PasswordChangeVerificationModule from '../models/PasswordChangeVerification';
 import * as PasswordResetModule from '../models/PasswordReset';
 import * as PasswordResetReservationModule from '../models/PasswordResetReservation';
+import * as UserMfaModule from '../models/UserMfa';
 
 const OWNER_FIELDS = ['uploadedBy', 'uploader', 'author', 'owner', 'user', 'createdBy'];
 
@@ -74,6 +75,7 @@ function loadModels() {
     passwordChange: modelOf(PasswordChangeVerificationModule),
     passwordReset: modelOf(PasswordResetModule),
     passwordResetReservation: modelOf(PasswordResetReservationModule),
+    userMfa: modelOf(UserMfaModule),
   };
 }
 
@@ -274,6 +276,7 @@ async function buildSteps(
   add('password change verifications', m.passwordChange, { user: id });
   add('password resets', m.passwordReset, { user: id });
   add('password reset reservations', m.passwordResetReservation, { user: id });
+  add('two-step verification (secrets, passkeys, backup codes)', m.userMfa, { userId: id });
 
   add('other users\' mute lists', m.user, { mutedUsers: id }, { $pull: { mutedUsers: id } });
 
