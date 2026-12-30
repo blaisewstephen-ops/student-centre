@@ -96,7 +96,7 @@ export class StudentCentreApi extends DurableObject<Env> {
     try {
       await this.initializeExpress();
 
-      const [reminders, elections, calls, calendar, campaigns, reconciliation, cleanup, accountDeletion] =
+      const [reminders, elections, calls, calendar, campaigns, reconciliation, cleanup, accountDeletion, nudges] =
         await Promise.all([
           import("../../src/workers/event-reminder.worker"),
           import("../../src/workers/election-deadline.worker"),
@@ -105,7 +105,8 @@ export class StudentCentreApi extends DurableObject<Env> {
           import("../../src/workers/academic-campaign-delivery.worker"),
           import("../../src/workers/academic-campaign-reconciliation.worker"),
           import("../../src/workers/message-attachment-cleanup.worker"),
-          import("../../src/workers/account-deletion.worker")
+          import("../../src/workers/account-deletion.worker"),
+          import("../../src/workers/academic-calendar-nudge.worker")
         ]);
 
       const run = async (name: string, task: () => Promise<unknown>) => {
@@ -133,6 +134,11 @@ export class StudentCentreApi extends DurableObject<Env> {
       await run("campaign-delivery", () => campaigns.processDueAcademicCampaigns());
       await run("attachment-cleanup", () => cleanup.processMessageAttachmentCleanup());
       await run("account-deletion", () => accountDeletion.processAccountDeletions());
+
+      // Once an hour, at minute 15 (the reconciliation job uses minutes ending in 0).
+      if (new Date().getUTCMinutes() === 15) {
+        await run("calendar-nudges", () => nudges.processAcademicCalendarNudges());
+      }
 
       if (new Date().getUTCMinutes() % 10 === 0) {
         await run("campaign-reconciliation", () =>
