@@ -1,4 +1,5 @@
 import shareRoutes from './routes/share.routes';
+import authActionRoutes from './routes/auth-action.routes';
 import express, { Application } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -50,6 +51,7 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 app.use(shareRoutes);
+app.use(authActionRoutes);
 
 app.get('/health', (_req, res) => {
   res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
