@@ -1408,11 +1408,12 @@ Loading academic profile...
 ) : profile ? (
 <>
 <Text style={styles.institution}>{profile.institution}</Text>
+<Text style={styles.courseLevel}>{profile.program}</Text>
 <Text style={styles.courseLevel}>
-{profile.program} · {profile.levelOfStudy} · {profile.yearOfStudy ? (/^year/i.test(String(profile.yearOfStudy)) ? profile.yearOfStudy : `Year ${profile.yearOfStudy}`) : ''}
+{[profile.levelOfStudy, profile.yearOfStudy ? (/^year/i.test(String(profile.yearOfStudy)) ? profile.yearOfStudy : `Year ${profile.yearOfStudy}`) : ''].filter(Boolean).join(' · ')}
 </Text>
 {!!profile.country && (
-<Text style={styles.downloadsEmptyText}>{profile.country}</Text>
+<Text style={styles.countryText}>{profile.country}</Text>
 )}
 </>
 ) : (
@@ -2217,6 +2218,7 @@ const styles = StyleSheet.create({
   downloadsEmptyState: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 35 },
   downloadsEmptyTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: '800', marginTop: 12 },
   downloadsEmptyText: { color: colors.textSecondary, fontSize: 13, textAlign: 'center', lineHeight: 19, marginTop: 8 },
+  countryText: { color: colors.textSecondary, fontSize: 13, textAlign: 'left', alignSelf: 'flex-start', lineHeight: 19, marginTop: 8 },
   browseLibraryButton: { backgroundColor: colors.primary, borderRadius: 9, paddingHorizontal: 18, paddingVertical: 11, marginTop: 16 },
   browseLibraryButtonText: { color: colors.white, fontWeight: '700', fontSize: 13 },
   cancelEditPill: { alignSelf: 'center', backgroundColor: colors.primary, borderRadius: 999, paddingHorizontal: 32, paddingVertical: 12, marginTop: 14 },

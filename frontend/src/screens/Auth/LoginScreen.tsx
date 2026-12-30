@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import GoogleGIcon from '../../components/GoogleGIcon';
+import { Feather } from '@expo/vector-icons';
 import {
   View,
   Text,
@@ -22,6 +23,7 @@ type LoginNavProp = NativeStackNavigationProp<RootStackParamList, 'Login'>;
 export default function LoginScreen() {
   const navigation = useNavigation<LoginNavProp>();
   const { login, authProvider, signInWithGoogle } = useAuth();
+  const [showPassword, setShowPassword] = useState(false);
 
   const [emailOrUsername, setEmailOrUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -111,16 +113,28 @@ export default function LoginScreen() {
           <Text style={styles.forgotPasswordText}>Forgot password?</Text>
         </TouchableOpacity>
 
-        <TextInput
-          style={styles.input}
-          placeholder="Password"
-          placeholderTextColor={colors.textSecondary}
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          autoCapitalize="none"
-          editable={!isSubmitting}
-        />
+        <View style={styles.passwordField}>
+          <TextInput
+            style={[styles.input, styles.passwordInput]}
+            placeholder="Password"
+            placeholderTextColor={colors.textSecondary}
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry={!showPassword}
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!isSubmitting}
+          />
+          <TouchableOpacity
+            style={styles.passwordToggle}
+            onPress={() => setShowPassword((value) => !value)}
+            accessibilityRole="button"
+            accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Feather name={showPassword ? 'eye-off' : 'eye'} size={20} color={colors.textSecondary} />
+          </TouchableOpacity>
+        </View>
 
         <TouchableOpacity
           style={[styles.button, isSubmitting && styles.buttonDisabled]}
@@ -202,6 +216,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  passwordField: { position: 'relative' },
+  passwordInput: { paddingRight: 48 },
+  passwordToggle: { position: 'absolute', right: 14, top: 0, bottom: 12, justifyContent: 'center' },
   button: {
     backgroundColor: colors.primary,
     borderRadius: 10,
