@@ -485,7 +485,7 @@ export default function SecurityPrivacyScreen() {
             </>
           ) : (
             <TouchableOpacity
-              style={[styles.logoutButton, { marginTop: 12, borderColor: '#D93025' }]}
+              style={[styles.logoutButton, { marginTop: 12, backgroundColor: 'transparent', borderWidth: 0 }]} // quietDeleteApplied
               onPress={confirmDeleteAccount}
               disabled={deletionBusy}
               activeOpacity={0.75}

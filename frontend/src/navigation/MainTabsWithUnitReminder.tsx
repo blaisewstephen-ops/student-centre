@@ -3,6 +3,7 @@ import NetInfo from '@react-native-community/netinfo';
 import axios from 'axios';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  AppState,
   Modal,
   StyleSheet,
   Text,
@@ -20,6 +21,32 @@ import {
 import type { AcademicProfile } from '../types/models';
 import { colors } from '../theme/colors';
 import NewSemesterUnitsModal from '../components/common/NewSemesterUnitsModal';
+
+// The "no units for the new semester yet" notice shows once each time the app is opened.
+// Continue hides it until the app is reopened (a background stay longer than this counts as reopening).
+let nextUnitsNoticeDismissed = false;
+let lastBackgroundedAt = 0;
+const REOPEN_AFTER_MS = 10 * 60 * 1000;
+
+function countUnits(entry: {
+  mainUnits?: string[];
+  commonUnits?: string[];
+  otherUnits?: string[];
+}): number {
+  return (
+    (entry.mainUnits?.length || 0) +
+    (entry.commonUnits?.length || 0) +
+    (entry.otherUnits?.length || 0)
+  );
+}
+
+// A student with no current units but units in an earlier semester.
+function hasEarlierUnitsOnly(profile: AcademicProfile): boolean {
+  return (
+    countUnits(profile) === 0 &&
+    (profile.academicHistory || []).some((entry) => countUnits(entry) > 0)
+  );
+}
 
 function hasMissingUnitDetails(profile: AcademicProfile): boolean {
   const units = [
@@ -54,6 +81,9 @@ export default function MainTabsWithUnitReminder() {
   const [calendarReminderVisible, setCalendarReminderVisible] = useState(false);
   const [enrollReminderVisible, setEnrollReminderVisible] = useState(false);
   const [enrollFormVisible, setEnrollFormVisible] = useState(false);
+  const [noticeEligible, setNoticeEligible] = useState(false);
+  const [noticeDismissed, setNoticeDismissed] = useState(nextUnitsNoticeDismissed);
+  const [semesterStarted, setSemesterStarted] = useState(false);
   const [gateStatus, setGateStatus] = useState<'checking' | 'ready' | 'deferred' | 'error'>('checking');
   const [retryCount, setRetryCount] = useState(0);
   const [focusTick, setFocusTick] = useState(0);
@@ -78,6 +108,23 @@ export default function MainTabsWithUnitReminder() {
     };
   }, []);
 
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'background') {
+        lastBackgroundedAt = Date.now();
+      } else if (
+        state === 'active' &&
+        lastBackgroundedAt &&
+        Date.now() - lastBackgroundedAt > REOPEN_AFTER_MS
+      ) {
+        lastBackgroundedAt = 0;
+        nextUnitsNoticeDismissed = false;
+        setNoticeDismissed(false);
+      }
+    });
+    return () => subscription.remove();
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       setFocusTick((tick) => tick + 1);
@@ -93,6 +140,7 @@ export default function MainTabsWithUnitReminder() {
       setReminderVisible(false);
       setCalendarReminderVisible(false);
       setEnrollReminderVisible(false);
+      setNoticeEligible(false);
     };
 
     if (!online) {
@@ -130,8 +178,14 @@ export default function MainTabsWithUnitReminder() {
             (profile.commonUnits?.length || 0) +
             (profile.otherUnits?.length || 0) ===
           0;
+        const earlierUnitsOnly = hasEarlierUnitsOnly(profile);
+        setSemesterStarted(response?.calendar?.semesterStatus === 'active');
+        setNoticeEligible(earlierUnitsOnly);
         setEnrollReminderVisible(
-          calendarComplete && response?.calendar?.semesterStatus === 'active' && noUnits,
+          calendarComplete &&
+            response?.calendar?.semesterStatus === 'active' &&
+            noUnits &&
+            !earlierUnitsOnly,
         );
         retryAttempt.current = 0;
         setGateStatus('ready');
@@ -163,6 +217,16 @@ export default function MainTabsWithUnitReminder() {
   const handleCompleteAcademicCalendar = () => {
     setCalendarReminderVisible(false);
     navigation.navigate('Settings', { openAcademicCalendar: true });
+  };
+
+  const handleDismissNotice = () => {
+    nextUnitsNoticeDismissed = true;
+    setNoticeDismissed(true);
+  };
+
+  const handleEnterNextUnits = () => {
+    handleDismissNotice();
+    navigation.navigate('Settings');
   };
 
   const handleEnrollUnits = () => {
@@ -296,6 +360,56 @@ export default function MainTabsWithUnitReminder() {
         </View>
       </Modal>
 
+      <Modal
+        visible={
+          isFocused &&
+          noticeEligible &&
+          !noticeDismissed &&
+          !reminderVisible &&
+          !calendarReminderVisible
+        }
+        animationType="fade"
+        presentationStyle="fullScreen"
+        onRequestClose={handleDismissNotice}
+      >
+        <View style={styles.container}>
+          <View style={styles.content}>
+            <Text style={styles.calendarEyebrow}>
+              {semesterStarted ? 'A new semester has begun' : 'A new semester is coming'}
+            </Text>
+            <Text style={styles.title}>
+              {semesterStarted
+                ? 'You don’t have this semester’s units yet'
+                : 'You don’t have next semester’s units yet'}
+            </Text>
+            <Text style={styles.message}>
+              You can keep browsing your previous semester’s units until you are
+              ready to enter {semesterStarted ? 'this' : 'the next'} semester’s
+              units. Once you add them, they will be synced to the app
+              automatically.
+            </Text>
+
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={handleDismissNotice}
+              style={styles.button}
+            >
+              <Text style={styles.buttonText}>Continue</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              accessibilityRole="button"
+              onPress={handleEnterNextUnits}
+              style={styles.secondaryButton}
+            >
+              <Text style={styles.secondaryButtonText}>
+                {semesterStarted ? 'Enter this semester’s units' : 'Enter next semester’s units'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
       <NewSemesterUnitsModal
         visible={enrollFormVisible}
         onBack={() => setEnrollFormVisible(false)}
@@ -306,6 +420,20 @@ export default function MainTabsWithUnitReminder() {
 }
 
 const styles = StyleSheet.create({
+  secondaryButton: {
+    marginTop: 14,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    paddingHorizontal: 22,
+    paddingVertical: 13,
+  },
+  secondaryButtonText: {
+    color: colors.primary,
+    fontSize: 16,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
   banner: { position: 'absolute', alignSelf: 'center', backgroundColor: '#333333', borderRadius: 18, paddingHorizontal: 14, paddingVertical: 7 },
   bannerText: { color: '#FFFFFF', fontSize: 13 },
   container: {

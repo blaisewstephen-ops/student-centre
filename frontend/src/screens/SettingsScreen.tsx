@@ -99,6 +99,11 @@ export default function SettingsScreen() {
         if (mounted) {
           setProfile(result);
           setDetails(buildUnitDetails(result));
+          setStartedWithNoUnits(
+            (result.mainUnits || []).length +
+              (result.commonUnits || []).length +
+              (result.otherUnits || []).length === 0,
+          );
         }
       } catch {
         if (mounted) {
@@ -231,6 +236,86 @@ export default function SettingsScreen() {
     );
   };
 
+  const [newUnitInputs, setNewUnitInputs] = useState<
+    Record<AcademicUnitCategory, { name: string; code: string }>
+  >({
+    mainUnits: { name: '', code: '' },
+    commonUnits: { name: '', code: '' },
+    otherUnits: { name: '', code: '' },
+  });
+  const [addedUnits, setAddedUnits] = useState<string[]>([]);
+  const [startedWithNoUnits, setStartedWithNoUnits] = useState(false);
+
+  const unitKey = (category: AcademicUnitCategory, unit: string) =>
+    `${category}:${unit.toLocaleLowerCase()}`;
+
+  const setNewUnitInput = (
+    category: AcademicUnitCategory,
+    field: 'name' | 'code',
+    value: string,
+  ) => {
+    setNewUnitInputs((current) => ({
+      ...current,
+      [category]: { ...current[category], [field]: value },
+    }));
+  };
+
+  const handleAddUnit = (category: AcademicUnitCategory) => {
+    if (!profile) return;
+
+    const name = newUnitInputs[category].name.trim();
+    const code = newUnitInputs[category].code.trim();
+
+    if (!name) {
+      Alert.alert(
+        'Course unit name needed',
+        'Enter the full course unit name. A course code alone is not enough.',
+      );
+      return;
+    }
+    if (name.length > 60) {
+      Alert.alert('Name too long', 'Course unit names must be 60 characters or fewer.');
+      return;
+    }
+    if (code.length > 40) {
+      Alert.alert('Code too long', 'Course unit codes must be 40 characters or fewer.');
+      return;
+    }
+    if ((profile[category] || []).length >= 20) {
+      Alert.alert('Limit reached', 'You can add up to 20 units in each group.');
+      return;
+    }
+    const duplicate = UNIT_GROUPS.some(({ category: group }) =>
+      (profile[group] || []).some(
+        (existing) => existing.toLocaleLowerCase() === name.toLocaleLowerCase(),
+      ),
+    );
+    if (duplicate) {
+      Alert.alert('Already added', 'That unit is already in your list.');
+      return;
+    }
+
+    setProfile({ ...profile, [category]: [...(profile[category] || []), name] });
+    setDetails((current) => [
+      ...current,
+      { category, unit: name, fullName: name, ...(code ? { code } : {}) },
+    ]);
+    setAddedUnits((current) => [...current, unitKey(category, name)]);
+    setNewUnitInputs((current) => ({ ...current, [category]: { name: '', code: '' } }));
+  };
+
+  const handleRemoveAddedUnit = (category: AcademicUnitCategory, unit: string) => {
+    setProfile((current) =>
+      current
+        ? { ...current, [category]: (current[category] || []).filter((item) => item !== unit) }
+        : current,
+    );
+    setDetails((current) =>
+      current.filter((item) => !(item.category === category && item.unit === unit)),
+    );
+    setAddedUnits((current) => current.filter((key) => key !== unitKey(category, unit)));
+  };
+
   const handleSave = async () => {
     if (!profile || saving) return;
 
@@ -271,6 +356,19 @@ export default function SettingsScreen() {
 
       setProfile(saved);
       setDetails(buildUnitDetails(saved));
+      setAddedUnits([]);
+
+      const savedCount =
+        (saved.mainUnits || []).length +
+        (saved.commonUnits || []).length +
+        (saved.otherUnits || []).length;
+
+      if (startedWithNoUnits && savedCount > 0) {
+        setStartedWithNoUnits(false);
+        navigation.navigate('AppTabs', { screen: 'HomeTab' });
+        Alert.alert('Units saved', 'Your course units are in and will sync across the app.');
+        return;
+      }
 
       Alert.alert(
         'Settings saved',
@@ -360,6 +458,39 @@ export default function SettingsScreen() {
             <View key={category} style={styles.section}>
               <Text style={styles.sectionTitle}>{title}</Text>
 
+              <View style={styles.addUnitBox}>
+                <TextInput
+                  value={newUnitInputs[category].name}
+                  onChangeText={(value) => setNewUnitInput(category, 'name', value)}
+                  placeholder="Full course unit name (required)"
+                  placeholderTextColor={colors.textSecondary}
+                  maxLength={60}
+                  returnKeyType="next"
+                  style={[styles.input, styles.addUnitNameInput]}
+                />
+                <View style={styles.addUnitRow}>
+                  <TextInput
+                    value={newUnitInputs[category].code}
+                    onChangeText={(value) => setNewUnitInput(category, 'code', value)}
+                    placeholder="Course unit code (optional)"
+                    placeholderTextColor={colors.textSecondary}
+                    autoCapitalize="characters"
+                    maxLength={40}
+                    returnKeyType="done"
+                    onSubmitEditing={() => handleAddUnit(category)}
+                    style={[styles.input, styles.addUnitCodeInput]}
+                  />
+                  <TouchableOpacity
+                    style={styles.addUnitButton}
+                    onPress={() => handleAddUnit(category)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Add a unit to ${title.toLowerCase()}`}
+                  >
+                    <Ionicons name="add" size={24} color={colors.white} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
               {units.length === 0 ? (
                 <Text style={styles.emptyGroup}>No units in this group.</Text>
               ) : (
@@ -372,7 +503,19 @@ export default function SettingsScreen() {
 
                   return (
                     <View key={`${category}:${unit}`} style={styles.unitCard}>
-                      <Text style={styles.unitTitle}>{unit}</Text>
+                      <View style={styles.unitTitleRow}>
+                        <Text style={[styles.unitTitle, styles.unitTitleText]}>{unit}</Text>
+                        {addedUnits.includes(unitKey(category, unit)) ? (
+                          <TouchableOpacity
+                            onPress={() => handleRemoveAddedUnit(category, unit)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Remove ${unit}`}
+                            hitSlop={8}
+                          >
+                            <Ionicons name="close-circle" size={22} color={colors.textSecondary} />
+                          </TouchableOpacity>
+                        ) : null}
+                      </View>
 
                       <Text style={styles.fieldLabel}>Full course unit name</Text>
                       <TextInput
@@ -660,6 +803,38 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
+  addUnitBox: {
+    marginBottom: 10,
+  },
+  addUnitNameInput: {
+    marginBottom: 8,
+  },
+  addUnitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  addUnitCodeInput: {
+    flex: 1,
+    marginBottom: 0,
+  },
+  addUnitButton: {
+    width: 46,
+    height: 46,
+    borderRadius: 10,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unitTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  unitTitleText: {
+    flex: 1,
+  },
   container: {
     flex: 1,
     backgroundColor: colors.background,
