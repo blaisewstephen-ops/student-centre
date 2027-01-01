@@ -5,6 +5,7 @@ import { AcademicProfile } from '../models/AcademicProfile';
 import { Resource } from '../models/Resource';
 import { ResourceComment } from '../models/ResourceComment';
 import { matchOwnedCourseUnit, normalizeCourseUnitKey } from '../utils/posts';
+import { accessibleUnits, type UnitProfile } from '../utils/academic-units';
 
 const AUTHOR_FIELDS = 'displayName username avatarUrl';
 
@@ -13,16 +14,8 @@ function getParam(req: Request, name: string): string {
   return Array.isArray(value) ? value[0] || '' : value || '';
 }
 
-function getProfileUnits(profile: {
-  mainUnits: string[];
-  commonUnits: string[];
-  otherUnits: string[];
-}): string[] {
-  return [
-    ...(profile.mainUnits || []),
-    ...(profile.commonUnits || []),
-    ...(profile.otherUnits || []),
-  ];
+function getProfileUnits(profile: UnitProfile): string[] {
+  return accessibleUnits(profile);
 }
 
 async function getAuthorizedResource(req: Request) {
@@ -45,7 +38,7 @@ async function getAuthorizedResource(req: Request) {
   if (!resource) return { error: 'NOT_FOUND' as const };
 
   const profile = await AcademicProfile.findOne({ user: userId })
-    .select('institution mainUnits commonUnits otherUnits');
+    .select('institution mainUnits commonUnits otherUnits academicHistory');
 
   if (!profile || !profile.institution?.trim()) {
     return { error: 'FORBIDDEN' as const };

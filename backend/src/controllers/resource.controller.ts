@@ -13,6 +13,7 @@ import { AcademicProfile } from '../models/AcademicProfile';
 import { Resource } from '../models/Resource';
 import { getR2 } from '../config/r2';
 import { matchOwnedCourseUnit, normalizeCourseUnitKey } from '../utils/posts';
+import { accessibleUnits, type UnitProfile } from '../utils/academic-units';
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
 const MAX_THUMBNAIL_SIZE = 5 * 1024 * 1024;
@@ -64,21 +65,13 @@ function cleanFileName(value: string): string {
     .slice(0, 180);
 }
 
-function getProfileUnits(profile: {
-  mainUnits: string[];
-  commonUnits: string[];
-  otherUnits: string[];
-}): string[] {
-  return [
-    ...profile.mainUnits,
-    ...profile.commonUnits,
-    ...(profile.otherUnits || []),
-  ];
+function getProfileUnits(profile: UnitProfile): string[] {
+  return accessibleUnits(profile);
 }
 
 async function getMembership(userId: string, requestedUnit: string) {
   const profile = await AcademicProfile.findOne({ user: userId })
-    .select('institution mainUnits commonUnits otherUnits');
+    .select('institution mainUnits commonUnits otherUnits academicHistory');
 
   if (!profile || !profile.institution?.trim()) return null;
 

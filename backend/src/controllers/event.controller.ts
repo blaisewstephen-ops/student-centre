@@ -16,6 +16,7 @@ import { User } from '../models/User';
 import { cloudinary } from '../config/cloudinary';
 import { createNotification } from '../utils/notify';
 import { scheduleEventReminders } from '../services/event-reminder-scheduler';
+import { accessibleUnits } from '../utils/academic-units';
 
 const REMINDER_OFFSETS = [0, 5, 15, 30];
 
@@ -76,11 +77,7 @@ async function getMemberUnit(
   const institutionKey = normalize(institution);
   const requestedKey = normalize(requestedUnit);
 
-  const units = [
-    ...profile.mainUnits,
-    ...profile.commonUnits,
-    ...(profile.otherUnits || []),
-  ];
+  const units = accessibleUnits(profile);
 
   const courseUnit = units.find(
     (unit) => normalize(unit) === requestedKey
@@ -111,11 +108,7 @@ async function getMemberTimetableUnit(
   const institutionKey = normalize(institution);
   const requestedKey = normalize(requestedUnit);
 
-  const units = [
-    ...profile.mainUnits,
-    ...profile.commonUnits,
-    ...(profile.otherUnits || []),
-  ];
+  const units = accessibleUnits(profile);
 
   const matches = new Set<string>();
 

@@ -163,15 +163,23 @@ export async function changeActiveUnit(req: Request, res: Response) {
   try {
     const profile = await AcademicProfile.findOne({
       user: req.user?.userId,
-      $or: [{ mainUnits: unit }, { commonUnits: unit }, { otherUnits: unit }],
+      $or: [
+        { mainUnits: unit },
+        { commonUnits: unit },
+        { otherUnits: unit },
+        { 'academicHistory.mainUnits': unit },
+        { 'academicHistory.commonUnits': unit },
+        { 'academicHistory.otherUnits': unit },
+      ],
     });
 
     if (!profile) {
       return res.status(404).json({ message: 'Course unit not found in your profile.' });
     }
 
+    // updateOne: the profile may hold archived history, and a full save() would re-validate all of it.
+    await AcademicProfile.updateOne({ _id: profile._id }, { $set: { activeUnit: unit } });
     profile.activeUnit = unit;
-    await profile.save();
     return res.status(200).json({ profile: toAcademicProfileDto(profile) });
   } catch (error) {
     console.error('[AcademicProfile] Change active unit error:', error);

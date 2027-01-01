@@ -15,15 +15,16 @@ import {
   PostDocumentUpload,
   PostDocumentMimeType,
 } from '../models/PostDocumentUpload';
+import { accessibleUnits, type UnitProfile } from '../utils/academic-units';
 
 const MAX_FEED_SIZE = 5;
 
-function getProfileUnits(profile: { mainUnits: string[]; commonUnits: string[]; otherUnits?: string[] }) {
-  return [...profile.mainUnits, ...profile.commonUnits, ...(profile.otherUnits || [])];
+function getProfileUnits(profile: UnitProfile) {
+  return accessibleUnits(profile);
 }
 
 async function getOwnedCourseUnit(userId: string, requested: string) {
-  const profile = await AcademicProfile.findOne({ user: userId }).select('mainUnits commonUnits otherUnits');
+  const profile = await AcademicProfile.findOne({ user: userId }).select('mainUnits commonUnits otherUnits academicHistory');
   if (!profile) return null;
   return matchOwnedCourseUnit(getProfileUnits(profile), requested);
 }

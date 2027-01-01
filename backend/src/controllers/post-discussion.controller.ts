@@ -5,6 +5,7 @@ import { Post } from '../models/Post';
 import { PostDiscussion, PostDiscussionKind } from '../models/PostDiscussion';
 import { createNotification } from '../utils/notify';
 import { matchOwnedCourseUnit, normalizeCourseUnitKey } from '../utils/posts';
+import { accessibleUnits, type UnitProfile } from '../utils/academic-units';
 
 const AUTHOR_FIELDS = 'displayName username avatarUrl';
 
@@ -13,16 +14,8 @@ function getParam(req: Request, name: string): string {
   return Array.isArray(value) ? value[0] || '' : value || '';
 }
 
-function getProfileUnits(profile: {
-  mainUnits: string[];
-  commonUnits: string[];
-  otherUnits: string[];
-}): string[] {
-  return [
-    ...(profile.mainUnits || []),
-    ...(profile.commonUnits || []),
-    ...(profile.otherUnits || []),
-  ];
+function getProfileUnits(profile: UnitProfile): string[] {
+  return accessibleUnits(profile);
 }
 
 function getKind(value: unknown): PostDiscussionKind | null {
@@ -45,7 +38,7 @@ async function getAuthorizedPost(req: Request) {
   if (!post) return { error: 'NOT_FOUND' as const };
 
   const profile = await AcademicProfile.findOne({ user: userId })
-    .select('mainUnits commonUnits otherUnits');
+    .select('mainUnits commonUnits otherUnits academicHistory');
 
   if (!profile) return { error: 'FORBIDDEN' as const };
 

@@ -185,11 +185,20 @@ export function toAcademicProfileDto(profile: IAcademicProfile): AcademicProfile
     activeUnit: profile.activeUnit,
     shareCode: profile.shareCode,
     academicHistory: (profile.academicHistory || []).map((entry) => ({
-      ...entry,
-      mainUnits: [...entry.mainUnits],
-      commonUnits: [...entry.commonUnits],
-      otherUnits: [...entry.otherUnits],
-      ...(entry.unitDetails ? { unitDetails: entry.unitDetails.map((detail) => ({ ...detail })) } : {}),
+      periodKey: entry.periodKey,
+      academicYear: entry.academicYear,
+      yearOfStudy: entry.yearOfStudy,
+      semester: entry.semester,
+      archivedAt: entry.archivedAt,
+      mainUnits: [...(entry.mainUnits || [])],
+      commonUnits: [...(entry.commonUnits || [])],
+      otherUnits: [...(entry.otherUnits || [])],
+      unitDetails: (entry.unitDetails || []).map((detail) => ({
+        category: detail.category,
+        unit: detail.unit,
+        ...(detail.fullName ? { fullName: detail.fullName } : {}),
+        ...(detail.code ? { code: detail.code } : {}),
+      })),
     })),
   };
 }
