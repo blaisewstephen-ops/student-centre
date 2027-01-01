@@ -45,6 +45,7 @@ interface ElectionItem {
   }>;
   registrationEndsAt?: string;
   votingEndsAt?: string;
+  leadershipEndedAt?: string | null;
 }
 
 interface ElectionContext {
@@ -235,7 +236,19 @@ export default function ElectionScreen() {
     return context.elections.find((item) =>
       normalize(item.unit) === normalize(selectedUnit) &&
       item.position === selectedPosition &&
-      item.status !== 'cancelled'
+      item.status !== 'cancelled' &&
+      !item.leadershipEndedAt
+    ) || null;
+  }, [context, selectedUnit, selectedPosition]);
+
+  // The previous leader's term ended with their semester, so the seat is open again.
+  const endedTermElection = useMemo(() => {
+    if (!context || !selectedUnit || !selectedPosition) return null;
+
+    return context.elections.find((item) =>
+      normalize(item.unit) === normalize(selectedUnit) &&
+      item.position === selectedPosition &&
+      Boolean(item.leadershipEndedAt)
     ) || null;
   }, [context, selectedUnit, selectedPosition]);
 
@@ -1044,6 +1057,15 @@ export default function ElectionScreen() {
               No winner was declared. This position is available for a fresh election.
             </Text>
           )}
+        </View>
+      )}
+
+      {selectedUnit && selectedPosition && !matchingElection && endedTermElection && (
+        <View style={styles.statusCard}>
+          <Text style={styles.sectionTitle}>Previous term ended</Text>
+          <Text style={styles.muted}>
+            The last {POSITIONS.find((item) => item.value === selectedPosition)?.label} served until their semester ended. You can register to lead this semester.
+          </Text>
         </View>
       )}
 
