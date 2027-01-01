@@ -58,6 +58,41 @@ import {
 import type { PostDto, PostDiscussionDto, PostDiscussionKind } from '../services/posts.service';
 import { useAuth } from '../context/AuthContext';
 import { savePostDocumentOffline } from '../services/downloads.service';
+import { useIsFocused as useHomeIsFocused, useNavigation as useHomeNavigation } from '@react-navigation/native';
+import { fetchAcademicCalendar as fetchHomeAcademicCalendar } from '../services/academic-calendar.service';
+import {
+  buildUnitPeriods,
+  groupPeriodsByYear,
+  needsNewUnits as profileNeedsNewUnits,
+  resolveActiveUnit,
+  semesterLabel,
+} from '../utils/unitPeriods';
+import type { PeriodProfileLike, UnitPeriod } from '../utils/unitPeriods';
+
+interface HomeCalendarInfo {
+  semester: number | null;
+  active: boolean;
+}
+
+// The student's profile plus which semester their current units belong to (a failed calendar call is not fatal).
+async function loadUnitsSnapshot() {
+  const profile = await fetchAcademicProfile();
+  let calendar: HomeCalendarInfo = { semester: null, active: false };
+  try {
+    const result = await fetchHomeAcademicCalendar();
+    const data = result?.calendar;
+    if (data) {
+      const active = data.semesterStatus === 'active';
+      calendar = {
+        active,
+        semester: (active ? data.currentSemester : data.lastCompletedSemester) ?? null,
+      };
+    }
+  } catch {
+    // keep the defaults
+  }
+  return { profile, calendar };
+}
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -1403,6 +1438,15 @@ export default forwardRef<HomeScreenRef, { navigation: any; route: any }>(functi
   const [courseShareCode, setCourseShareCode] = useState('');
   const [isUnitPickerVisible, setIsUnitPickerVisible] = useState(false);
   const [isChangingUnit, setIsChangingUnit] = useState(false);
+  const homeNavigation = useHomeNavigation<any>();
+  const homeIsFocused = useHomeIsFocused();
+  const wasHomeFocused = useRef(true);
+  const [unitPeriods, setUnitPeriods] = useState<UnitPeriod[]>([]);
+  const [viewingPeriodKey, setViewingPeriodKey] = useState('current');
+  const [pickerView, setPickerView] = useState<'units' | 'years' | 'semesters'>('units');
+  const [pickerYear, setPickerYear] = useState<string | null>(null);
+  const [needsNewUnits, setNeedsNewUnits] = useState(false);
+  const [semesterActive, setSemesterActive] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSearchQuery, setActiveSearchQuery] = useState('');
 
@@ -1475,15 +1519,31 @@ export default forwardRef<HomeScreenRef, { navigation: any; route: any }>(functi
     }
   }, [currentUnit, activeSearchQuery]);
 
+  // Shows the saved unit's semester; with no current units that is the latest previous semester.
+  const applyAcademicProfile = useCallback(
+    (
+      profile: PeriodProfileLike & { activeUnit: string; shareCode: string },
+      calendar: HomeCalendarInfo,
+    ): string => {
+      const periods = buildUnitPeriods(profile, calendar.semester);
+      const { period, unit } = resolveActiveUnit(periods, profile.activeUnit || '');
+      setUnitPeriods(periods);
+      setViewingPeriodKey(period ? period.key : 'current');
+      setAvailableUnits(period ? period.units : []);
+      setCourseShareCode(profile.shareCode);
+      setNeedsNewUnits(profileNeedsNewUnits(profile));
+      setSemesterActive(calendar.active);
+      return unit;
+    },
+    [],
+  );
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
       if (!currentUnit) {
-        const profile = await fetchAcademicProfile();
-        const units = [...profile.mainUnits, ...profile.commonUnits, ...profile.otherUnits];
-        const activeUnit = profile.activeUnit || profile.mainUnits[0] || profile.commonUnits[0] || profile.otherUnits[0] || '';
-        setAvailableUnits(units);
-        setCourseShareCode(profile.shareCode);
+        const { profile, calendar } = await loadUnitsSnapshot();
+        const activeUnit = applyAcademicProfile(profile, calendar);
         setCurrentUnit(activeUnit);
         await loadPosts(activeUnit, true, activeSearchQuery);
       } else {
@@ -1498,13 +1558,10 @@ export default forwardRef<HomeScreenRef, { navigation: any; route: any }>(functi
 
   useEffect(() => {
     let isMounted = true;
-    fetchAcademicProfile()
-      .then((profile) => {
+    loadUnitsSnapshot()
+      .then(({ profile, calendar }) => {
         if (!isMounted) return;
-        const units = [...profile.mainUnits, ...profile.commonUnits, ...profile.otherUnits];
-        setAvailableUnits(units);
-        setCourseShareCode(profile.shareCode);
-        const activeUnit = profile.activeUnit || profile.mainUnits[0] || profile.commonUnits[0] || profile.otherUnits[0] || '';
+        const activeUnit = applyAcademicProfile(profile, calendar);
         setCurrentUnit(activeUnit);
         void loadPosts(activeUnit, true);
       })
@@ -1518,6 +1575,44 @@ export default forwardRef<HomeScreenRef, { navigation: any; route: any }>(functi
       postsRequestId.current += 1;
     };
   }, [loadPosts]);
+
+  // Coming back to Home (for example after adding units in Settings) picks up the latest units.
+  useEffect(() => {
+    if (!homeIsFocused) {
+      wasHomeFocused.current = false;
+      return;
+    }
+    if (wasHomeFocused.current) return;
+    wasHomeFocused.current = true;
+
+    let alive = true;
+    loadUnitsSnapshot()
+      .then(({ profile, calendar }) => {
+        if (!alive) return;
+        const nextUnit = applyAcademicProfile(profile, calendar);
+        if (nextUnit !== currentUnit) {
+          setCurrentUnit(nextUnit);
+          void loadPosts(nextUnit, true, '');
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      alive = false;
+    };
+  }, [homeIsFocused]);
+
+  // Closing the picker returns it to the unit list of the semester being viewed.
+  useEffect(() => {
+    if (isUnitPickerVisible) return;
+    setPickerView('units');
+    setPickerYear(null);
+    const { period } = resolveActiveUnit(unitPeriods, currentUnit);
+    if (period) {
+      setViewingPeriodKey(period.key);
+      setAvailableUnits(period.units);
+    }
+  }, [isUnitPickerVisible]);
 
   // Open a discussion notification only after the academic feed has initialized.
   useEffect(() => {
@@ -1665,6 +1760,57 @@ export default forwardRef<HomeScreenRef, { navigation: any; route: any }>(functi
       active = false;
     };
   }, [availableUnits]);
+
+  const renderPeriodChoices = () => {
+    const groups = groupPeriodsByYear(unitPeriods);
+
+    if (pickerView === 'years') {
+      return groups.map((group) => (
+        <TouchableOpacity
+          key={group.yearLabel}
+          style={styles.unitPickerRow}
+          onPress={() => {
+            setPickerYear(group.yearLabel);
+            setPickerView('semesters');
+          }}
+          accessibilityRole="button"
+        >
+          <Text
+            style={[
+              styles.unitPickerText,
+              group.periods.some((period) => period.key === viewingPeriodKey) && styles.unitPickerTextActive,
+            ]}
+          >
+            {group.yearLabel}
+          </Text>
+          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+        </TouchableOpacity>
+      ));
+    }
+
+    const group = groups.find((item) => item.yearLabel === pickerYear);
+    return (group ? group.periods : []).map((period) => (
+      <TouchableOpacity
+        key={period.key}
+        style={styles.unitPickerRow}
+        onPress={() => {
+          setViewingPeriodKey(period.key);
+          setAvailableUnits(period.units);
+          setPickerView('units');
+        }}
+        accessibilityRole="button"
+      >
+        <Text style={[styles.unitPickerText, period.key === viewingPeriodKey && styles.unitPickerTextActive]}>
+          {semesterLabel(period)}
+        </Text>
+        {period.key === viewingPeriodKey ? (
+          <Ionicons name="checkmark-circle" size={20} color={colors.primaryDark} />
+        ) : (
+          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+        )}
+      </TouchableOpacity>
+    ));
+  };
 
   const handleChangeUnit = async (unit: string) => {
     if (isChangingUnit || unit === currentUnit) {
@@ -1874,10 +2020,27 @@ export default forwardRef<HomeScreenRef, { navigation: any; route: any }>(functi
             <View style={styles.unitPickerOverlay}>
               <TouchableWithoutFeedback>
                 <View style={styles.unitPickerCard}>
-                  <Text style={styles.unitPickerTitle}>Choose a course unit</Text>
+                  <Text style={styles.unitPickerTitle}>
+                    {pickerView === 'years'
+                      ? 'Choose a year of study'
+                      : pickerView === 'semesters'
+                        ? pickerYear || 'Choose a semester'
+                        : 'Choose a course unit'}
+                  </Text>
+                  {pickerView !== 'units' ? (
+                    <TouchableOpacity
+                      style={styles.shareCourseCodeButton}
+                      onPress={() => setPickerView(pickerView === 'semesters' ? 'years' : 'units')}
+                      accessibilityRole="button"
+                    >
+                      <Ionicons name="arrow-back" size={18} color={colors.primaryDark} />
+                      <Text style={styles.unitPickerCancelText}>Back</Text>
+                    </TouchableOpacity>
+                  ) : null}
                   {isChangingUnit ? <Text style={styles.unitPickerStatus}>Saving your choice…</Text> : null}
                   <ScrollView style={styles.unitPickerList}>
-                    {availableUnits.map((unit) => (
+                    {pickerView !== 'units' ? renderPeriodChoices() : null}
+                    {(pickerView === 'units' ? availableUnits : []).map((unit) => (
                       <TouchableOpacity
                         key={unit}
                         style={styles.unitPickerRow}
@@ -1895,6 +2058,31 @@ export default forwardRef<HomeScreenRef, { navigation: any; route: any }>(functi
                     <TouchableOpacity style={styles.shareCourseCodeButton} onPress={shareCourseSetup}>
                       <Ionicons name="share-social-outline" size={18} color={colors.primaryDark} />
                       <Text style={styles.unitPickerCancelText}>Share course setup code</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  {pickerView === 'units' && unitPeriods.some((period) => !period.isCurrent) ? (
+                    <TouchableOpacity
+                      style={styles.shareCourseCodeButton}
+                      onPress={() => setPickerView('years')}
+                      accessibilityRole="button"
+                    >
+                      <Ionicons name="albums-outline" size={18} color={colors.primaryDark} />
+                      <Text style={styles.unitPickerCancelText}>More Units</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  {pickerView === 'units' && needsNewUnits ? (
+                    <TouchableOpacity
+                      style={styles.shareCourseCodeButton}
+                      onPress={() => {
+                        setIsUnitPickerVisible(false);
+                        homeNavigation.navigate('Settings');
+                      }}
+                      accessibilityRole="button"
+                    >
+                      <Ionicons name="add-circle-outline" size={18} color={colors.primaryDark} />
+                      <Text style={styles.unitPickerCancelText}>
+                        {semesterActive ? 'Add This Semester’s Units' : 'Add Next Semester’s Units'}
+                      </Text>
                     </TouchableOpacity>
                   ) : null}
                   <TouchableOpacity style={styles.unitPickerCancel} onPress={() => setIsUnitPickerVisible(false)} disabled={isChangingUnit}>
