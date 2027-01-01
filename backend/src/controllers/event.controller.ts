@@ -155,6 +155,7 @@ async function canManageSharedUnit(
       position: 'class_representative',
       status: 'completed',
       winningCandidate: userId,
+      leadershipEndedAt: { $exists: false },
     }),
     LecturerAssignment.exists({
       lecturer: userId,

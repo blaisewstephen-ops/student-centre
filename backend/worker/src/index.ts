@@ -96,7 +96,7 @@ export class StudentCentreApi extends DurableObject<Env> {
     try {
       await this.initializeExpress();
 
-      const [reminders, elections, calls, calendar, campaigns, reconciliation, cleanup, accountDeletion, nudges] =
+      const [reminders, elections, calls, calendar, campaigns, reconciliation, cleanup, accountDeletion, nudges, leadership] =
         await Promise.all([
           import("../../src/workers/event-reminder.worker"),
           import("../../src/workers/election-deadline.worker"),
@@ -106,7 +106,8 @@ export class StudentCentreApi extends DurableObject<Env> {
           import("../../src/workers/academic-campaign-reconciliation.worker"),
           import("../../src/workers/message-attachment-cleanup.worker"),
           import("../../src/workers/account-deletion.worker"),
-          import("../../src/workers/academic-calendar-nudge.worker")
+          import("../../src/workers/academic-calendar-nudge.worker"),
+          import("../../src/workers/leadership-expiry.worker")
         ]);
 
       const run = async (name: string, task: () => Promise<unknown>) => {
@@ -134,6 +135,11 @@ export class StudentCentreApi extends DurableObject<Env> {
       await run("campaign-delivery", () => campaigns.processDueAcademicCampaigns());
       await run("attachment-cleanup", () => cleanup.processMessageAttachmentCleanup());
       await run("account-deletion", () => accountDeletion.processAccountDeletions());
+
+      // Every ten minutes (at minute 3, 13, 23...), end leadership terms whose semester has finished.
+      if (new Date().getUTCMinutes() % 10 === 3) {
+        await run("leadership-expiry", () => leadership.processLeadershipExpiry());
+      }
 
       // Once an hour, at minute 15 (the reconciliation job uses minutes ending in 0).
       if (new Date().getUTCMinutes() === 15) {

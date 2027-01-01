@@ -18,7 +18,7 @@ function escapedNormalizedRegex(value: string): RegExp {
   return new RegExp(`^${pattern}$`, 'i');
 }
 
-async function tryBorrowApplicableDate(
+export async function tryBorrowApplicableDate(
   userId: string,
   recipientProfile: any,
   recipientCalendar: any,

@@ -2,7 +2,8 @@ import { AcademicCalendar } from '../models/AcademicCalendar';
 import { AcademicProfile } from '../models/AcademicProfile';
 import { Notification } from '../models/Notification';
 import { sendExpoAcademicCalendarPushToUser } from '../utils/push';
-import { planNudge } from '../utils/academic-calendar-nudges';
+import { applicableDateField, planNudge } from '../utils/academic-calendar-nudges';
+import { tryBorrowApplicableDate } from '../controllers/academic-calendar.controller';
 
 const PAGE_SIZE = 200;
 const MAX_CALENDARS = 4000;
@@ -23,6 +24,31 @@ async function yearOfStudyFor(userId: unknown): Promise<string | null> {
   }
 }
 
+/**
+ * Before asking a student to type a missing date, look for one to borrow from students on the
+ * same course (same institution, course length and semesters per year). Returns true when the
+ * date is now filled in, so no "please enter it" nudge is needed.
+ */
+async function borrowedInstead(calendar: any, field: string): Promise<boolean> {
+  try {
+    const profile: any = await (AcademicProfile as any)
+      .findOne({ user: calendar.user })
+      .select('institutionId country institution')
+      .lean();
+    if (!profile) return false;
+
+    const result: any = await tryBorrowApplicableDate(String(calendar.user), profile, calendar);
+    return Boolean(result && result[field]);
+  } catch (error) {
+    console.error(
+      '[CalendarNudges] Borrowing check failed:',
+      String(calendar?._id),
+      error instanceof Error ? error.message : String(error),
+    );
+    return false;
+  }
+}
+
 /** Sends at most one nudge to this student. Returns true when a notification was created. */
 async function deliverNudge(calendar: any, now: Date): Promise<boolean> {
   const recipient = calendar?.user;
@@ -37,6 +63,12 @@ async function deliverNudge(calendar: any, now: Date): Promise<boolean> {
     dedupeKey: candidate.dedupeKey,
   });
   if (alreadySent) return false;
+
+  // The date is due and still missing: borrow it if classmates have entered it, ask only if not.
+  if (candidate.kind !== 'get_ready') {
+    const field = applicableDateField(calendar);
+    if (field && !calendar[field] && (await borrowedInstead(calendar, field))) return false;
+  }
 
   const plan = planNudge(calendar, now, await yearOfStudyFor(recipient));
   if (!plan) return false;
@@ -86,8 +118,10 @@ export async function processAcademicCalendarNudges(): Promise<void> {
 
     while (checked < MAX_CALENDARS && Date.now() - startedAt < TIME_BUDGET_MS) {
       const filter: Record<string, unknown> = {
-        semesterStatus: 'holiday',
-        lastCompletedSemester: { $gte: 1 },
+        $or: [
+          { semesterStatus: 'holiday', lastCompletedSemester: { $gte: 1 } },
+          { semesterStatus: 'active', currentSemesterEndDate: { $in: [null, ''] } },
+        ],
       };
       if (lastId) filter._id = { $gt: lastId };
 

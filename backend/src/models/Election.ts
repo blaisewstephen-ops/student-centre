@@ -43,6 +43,7 @@ export interface IElection extends Document {
   };
   completedAt?: Date;
   winnerNotificationsSentAt?: Date;
+  leadershipEndedAt?: Date;
   adminReviewReason?: string;
   activeElectionKey?: string;
   createdAt: Date;
@@ -95,6 +96,7 @@ const electionSchema = new Schema<IElection>(
     },
     completedAt: { type: Date },
     winnerNotificationsSentAt: { type: Date },
+    leadershipEndedAt: { type: Date },
     adminReviewReason: { type: String, maxlength: 500 },
     activeElectionKey: { type: String, default: undefined },
   },
@@ -110,5 +112,6 @@ electionSchema.index(
 electionSchema.index({ status: 1, registrationEndsAt: 1 });
 electionSchema.index({ status: 1, votingEndsAt: 1 });
 electionSchema.index({ status: 1, lecturerDeadlineAt: 1 });
+electionSchema.index({ winningCandidate: 1, status: 1, leadershipEndedAt: 1 });
 
 export const Election = model<IElection>('Election', electionSchema);

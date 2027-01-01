@@ -2,8 +2,10 @@
  * Pure planning logic for the two academic-calendar nudges. No database access here,
  * so every timing rule can be tested on its own.
  *
- *  - enter_date: the student is on holiday, has no start date for what comes next, and the
- *    semester ended two weeks (up to about two months) ago.
+ *  - enter_date: the student is on holiday and has no start date for what comes next.
+ *    Due two weeks after a semester ends, or 3¾ months (114 days) after the last semester of
+ *    the year for programmes with two or fewer semesters a year, which have a long holiday.
+ *  - enter_end_date: a semester is running, has no end date, and began 3¾ months (114 days) ago.
  *  - get_ready: the next semester / academic year begins in 1 to 7 days.
  *
  * Nudges are only planned between 08:00 and 20:00 in the student's own timezone.
@@ -15,7 +17,10 @@ export interface NudgeCalendar {
   semesterStatus?: string;
   currentAcademicYear?: string;
   semestersPerYear?: number;
+  currentSemester?: number;
   lastCompletedSemester?: number;
+  currentSemesterEndDate?: string | null;
+  createdAt?: Date | string | null;
   courseDurationYears?: number;
   courseDurationMonths?: number;
   nextSemesterStartDate?: string | null;
@@ -25,7 +30,8 @@ export interface NudgeCalendar {
   dateHistory?: Array<{ field?: string; cycleKey?: string; date?: string }>;
 }
 
-export type NudgeKind = 'enter_date' | 'get_ready';
+export type NudgeKind = 'enter_date' | 'enter_end_date' | 'get_ready';
+export type CalendarDateField = 'currentSemesterEndDate' | 'nextSemesterStartDate' | 'academicYearStartDate';
 
 export interface PlannedNudge {
   kind: NudgeKind;
@@ -36,7 +42,9 @@ export interface PlannedNudge {
 }
 
 export const ENTER_DATE_AFTER_DAYS = 14;
-export const ENTER_DATE_UNTIL_DAYS = 60;
+export const LONG_HOLIDAY_AFTER_DAYS = 114;
+export const END_DATE_AFTER_START_DAYS = 114;
+export const ENTER_DATE_WINDOW_DAYS = 60;
 export const GET_READY_WINDOW_DAYS = 7;
 export const SEND_FROM_HOUR = 8;
 export const SEND_BEFORE_HOUR = 20;
@@ -128,11 +136,91 @@ function latestEndDate(calendar: NudgeCalendar, cycleKey: string): string | null
   return null;
 }
 
+/** The date a calendar needs next: an end date while a semester runs, a start date on holiday. */
+export function applicableDateField(calendar: NudgeCalendar): CalendarDateField | null {
+  const perYear = calendar.semestersPerYear;
+  if (!Number.isInteger(perYear) || (perYear as number) < 1) return null;
+  if (calendar.semesterStatus === 'active') return 'currentSemesterEndDate';
+  if (calendar.semesterStatus !== 'holiday') return null;
+  const done = calendar.lastCompletedSemester;
+  if (!Number.isInteger(done) || (done as number) < 1 || (done as number) > (perYear as number)) return null;
+  return done === perYear ? 'academicYearStartDate' : 'nextSemesterStartDate';
+}
+
+function localToday(timezone: string | undefined, now: Date): string | null {
+  if (!timezone) return null;
+  const zoned = zonedParts(timezone, now);
+  if (!zoned) return null;
+  const hour = Number(zoned.hour);
+  if (hour < SEND_FROM_HOUR || hour >= SEND_BEFORE_HOUR) return null;
+  return `${zoned.year}-${zoned.month}-${zoned.day}`;
+}
+
+function dateKeyInZone(timezone: string, instant: unknown): string | null {
+  const when = instant instanceof Date ? instant : new Date(String(instant ?? ''));
+  if (Number.isNaN(when.getTime())) return null;
+  const zoned = zonedParts(timezone, when);
+  return zoned ? `${zoned.year}-${zoned.month}-${zoned.day}` : null;
+}
+
+/**
+ * The day the running semester began. The lifecycle worker archives it when the semester starts;
+ * a calendar created mid-semester has no such entry, so its creation day stands in.
+ */
+function semesterStartDate(calendar: NudgeCalendar, year: string, semester: number): string | null {
+  const field = semester === 1 ? 'academicYearStartDate' : 'nextSemesterStartDate';
+  const cycleKey = semester === 1 ? `${year}-YEAR_START` : `${year}-S${semester}`;
+  const history = Array.isArray(calendar.dateHistory) ? calendar.dateHistory : [];
+  for (let i = history.length - 1; i >= 0; i--) {
+    const entry = history[i];
+    if (entry?.field === field && entry.cycleKey === cycleKey && isValidDateKey(entry.date)) {
+      return entry.date;
+    }
+  }
+  return calendar.timezone ? dateKeyInZone(calendar.timezone, calendar.createdAt) : null;
+}
+
+function planEndDateNudge(calendar: NudgeCalendar, now: Date): PlannedNudge | null {
+  const perYear = calendar.semestersPerYear;
+  const semester = calendar.currentSemester;
+  if (
+    !Number.isInteger(perYear) || !Number.isInteger(semester) ||
+    (semester as number) < 1 || (semester as number) > (perYear as number)
+  ) return null;
+
+  const year = calendar.currentAcademicYear;
+  const id = String(calendar._id ?? '');
+  if (!year || !id) return null;
+
+  // Any end date, even a malformed one, means the student has dealt with it.
+  if (calendar.currentSemesterEndDate) return null;
+
+  const today = localToday(calendar.timezone, now);
+  if (!today) return null;
+
+  const started = semesterStartDate(calendar, year, semester as number);
+  if (!started) return null;
+
+  const since = daysBetween(started, today);
+  if (since < END_DATE_AFTER_START_DAYS || since > END_DATE_AFTER_START_DAYS + ENTER_DATE_WINDOW_DAYS) return null;
+
+  const content = `Your ${ordinalWord(semester as number)} semester of ${year} began a few months ago, but we don't have its end date yet. Add it so your calendar and reminders stay accurate — tap to open your academic calendar.`;
+
+  return {
+    kind: 'enter_end_date',
+    dedupeKey: `calnudge:enter_end_date:${id}:${year}-S${semester}`,
+    title: 'Add your semester end date',
+    content,
+    pushBody: clip(content),
+  };
+}
+
 export function planNudge(
   calendar: NudgeCalendar,
   now: Date,
   yearOfStudy?: string | null,
 ): PlannedNudge | null {
+  if (calendar.semesterStatus === 'active') return planEndDateNudge(calendar, now);
   if (calendar.semesterStatus !== 'holiday') return null;
 
   const completed = calendar.lastCompletedSemester;
@@ -145,11 +233,8 @@ export function planNudge(
   const year = calendar.currentAcademicYear;
   if (!year || !calendar.timezone) return null;
 
-  const zoned = zonedParts(calendar.timezone, now);
-  if (!zoned) return null;
-  const hour = Number(zoned.hour);
-  if (hour < SEND_FROM_HOUR || hour >= SEND_BEFORE_HOUR) return null;
-  const today = `${zoned.year}-${zoned.month}-${zoned.day}`;
+  const today = localToday(calendar.timezone, now);
+  if (!today) return null;
 
   const done = completed as number;
   const isFinal = done === perYear;
@@ -180,7 +265,9 @@ export function planNudge(
     const endDate = latestEndDate(calendar, `${year}-S${done}`);
     if (!endDate) return null;
     const since = daysBetween(endDate, today);
-    if (since < ENTER_DATE_AFTER_DAYS || since > ENTER_DATE_UNTIL_DAYS) return null;
+    // Programmes with two or fewer semesters a year break for about four months after the last one.
+    const after = isFinal && (perYear as number) <= 2 ? LONG_HOLIDAY_AFTER_DAYS : ENTER_DATE_AFTER_DAYS;
+    if (since < after || since > after + ENTER_DATE_WINDOW_DAYS) return null;
 
     const title = isFinal ? 'Add your new academic year dates' : 'Add your next semester dates';
     const content = isFinal

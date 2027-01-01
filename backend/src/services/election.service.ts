@@ -138,6 +138,7 @@ export async function startElection(
     position,
     status: 'completed',
     winningCandidate: { $exists: true },
+    leadershipEndedAt: { $exists: false },
   });
 
   if (existingLeader) {
